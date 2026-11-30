@@ -18,6 +18,8 @@ func (u StartTurnUseCase) Decide(ctx context.Context, session *domain.Session, a
 	}
 	var result StepResult
 	var err error
+	// The review a return starts takes the session's request path.
+	ctx = withSessionStream(ctx, sessionStream{u: u.Continue, session: *session, emit: emit})
 	if approve {
 		result, err = u.Continue.Ceremonies.Approve(ctx, *session)
 	} else {

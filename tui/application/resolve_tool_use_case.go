@@ -231,7 +231,9 @@ func (u ResolveToolUseCase) resolveOne(ctx context.Context, s *domain.Session, i
 				approved = approvalChecks(run, toolArgs)
 			}
 			var result StepResult
-			result, runErr = u.Continue.Ceremonies.StepDone(ctx, *s, toolArgs)
+			// A request the step makes (the incident's reviewer) goes
+			// through the session's request path (session_stream.go).
+			result, runErr = u.Continue.Ceremonies.StepDone(withSessionStream(ctx, sessionStream{u: u.Continue, session: *s, emit: emit}), *s, toolArgs)
 			outcome, step = result.Outcome, &result
 		} else if tool.Identity.Kind == domain.ToolKindHost {
 			hostCtx, hostSpan := StartDiagnosticSpan(ctx, u.Diagnostics, DiagnosticActionToolExecution, DiagnosticEvent{Bytes: len(toolArgs.Bytes())})

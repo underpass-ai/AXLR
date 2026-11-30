@@ -188,6 +188,30 @@ func (r *PlanRunner) Reconcile(ctx context.Context) error {
 	return nil
 }
 
+// interruptPlan marks a plan stopped before its end: interrupted, its
+// running task back to pending, so a later start runs it again (until 30
+// November 2026 it stayed "running" for good, issue #292).
+func interruptPlan(p *domain.PlanRecord) {
+	p.Status, p.Error = domain.PlanInterrupted, "interrupted"
+	for i := range p.Tasks {
+		if p.Tasks[i].Status == domain.TaskRunning {
+			p.Tasks[i].Status, p.Tasks[i].Reason = domain.TaskPending, "interrupted"
+		}
+	}
+}
+
+// Unfinished names the plans this runner is running now, sorted.
+func (r *PlanRunner) Unfinished() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]string, 0, len(r.running))
+	for id := range r.running {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
+}
+
 // Wait blocks until every running plan has ended on its own.
 func (r *PlanRunner) Wait() { r.wg.Wait() }
 
@@ -272,7 +296,7 @@ func (r *PlanRunner) run(ctx context.Context, id string) {
 			}
 			r.runTask(ctx, workbench, id, task.ID)
 			if ctx.Err() != nil {
-				r.update(ctx, id, func(p *domain.PlanRecord) { p.Status, p.Error = domain.PlanInterrupted, "interrupted" })
+				r.update(ctx, id, interruptPlan)
 				return
 			}
 		}
@@ -289,7 +313,7 @@ func (r *PlanRunner) run(ctx context.Context, id string) {
 			p.Syncs = append(p.Syncs, s)
 		})
 		if ctx.Err() != nil {
-			r.update(ctx, id, func(p *domain.PlanRecord) { p.Status, p.Error = domain.PlanInterrupted, "interrupted" })
+			r.update(ctx, id, interruptPlan)
 			return
 		}
 	}

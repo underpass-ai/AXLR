@@ -421,6 +421,13 @@ func execLoop(ctx context.Context, first execStep, start application.StartTurnUs
 		_, _ = io.WriteString(out, "\n")
 	}
 	result := domain.NewExecutionResult(session, err)
+	if result.Status == domain.ExecutionCompleted {
+		if unfinished := backgroundWorkOf(ctx); unfinished != "" {
+			// Work the console runs in its background ends with this
+			// process: the run did not do it (issue #292).
+			result.Status, result.Error = domain.ExecutionInterrupted, unfinished
+		}
+	}
 	result.Spanned(predecessors...)
 	result.Delivered(spanned...)
 	read := make([]domain.ReceiptSession, 0, len(spanned)+1)

@@ -44,9 +44,15 @@ func (r Reviewer) Review(ctx context.Context, request application.ReviewRequest)
 		{Role: root.RoleSystem, Content: root.Text(request.Rubric + "\nAnswer only by calling " + reviewVerdictTool + " once.")},
 		{Role: root.RoleUser, Content: root.Text(prompt)},
 	}
+	// The session's request path, when the console gives one, prices,
+	// bounds, routes and itemizes each generation (issue #291).
+	models := r.Models
+	if request.Stream != nil {
+		models = request.Stream
+	}
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
-		result, err := r.Models.Stream(ctx, root.CompletionRequest{Model: id, Messages: messages, Tools: tools}, func(root.Text) error { return nil })
+		result, err := models.Stream(ctx, root.CompletionRequest{Model: id, Messages: messages, Tools: tools}, func(root.Text) error { return nil })
 		if err != nil {
 			return application.ReviewVerdict{}, err
 		}
