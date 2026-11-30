@@ -131,6 +131,7 @@ func DestructiveReason(policy ToolApprovalPolicyPort, s domain.Session, id domai
 		Program string   `json:"program"`
 		Args    []string `json:"args"`
 		Cwd     string   `json:"cwd"`
+		Stdin   string   `json:"stdin"`
 	}
 	if json.Unmarshal(arguments.Bytes(), &call) != nil || call.Program == "" {
 		return ""
@@ -139,11 +140,16 @@ func DestructiveReason(policy ToolApprovalPolicyPort, s domain.Session, id domai
 	if asks, ok := policy.(AlwaysAskPort); ok {
 		enabled = asks.AlwaysAsk()
 	}
-	_, confined := s.Sandbox() // an execution's sandbox gives each command its own /tmp
+	// A confining sandbox (process or container) gives each command its
+	// own /tmp; profile none runs it as the console does, on the host's
+	// /tmp (until 30 November 2026 any sandbox counted, so rm -rf /tmp/x
+	// kept no card under profile none).
+	sandbox, has := s.Sandbox()
+	confined := has && sandbox.Profile != domain.SandboxProfileNone
 	if private, ok := policy.(PrivateTmpPort); ok && private.PrivateTmp() {
 		confined = true
 	}
-	return domain.DestructiveReasonIn(s.Export().Workspace, confined, call.Program, call.Args, call.Cwd, enabled)
+	return domain.DestructiveReasonOf(s.Export().Workspace, confined, call.Program, call.Args, call.Stdin, call.Cwd, enabled)
 }
 
 // PrivateTmpPort says whether local commands run with a /tmp of their own,
