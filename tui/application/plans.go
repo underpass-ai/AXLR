@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -55,6 +56,8 @@ type PlanRunner struct {
 
 	mu      sync.Mutex
 	running map[string]context.CancelFunc
+	// started are the plans this runner started, in order.
+	started []string
 	events  chan PlanEvent
 	closed  bool
 	wg      sync.WaitGroup
@@ -150,6 +153,9 @@ func (r *PlanRunner) Start(ctx context.Context, planID string) error {
 		return fmt.Errorf("plan %s is already running", planID)
 	}
 	r.running[planID] = cancel
+	if !slices.Contains(r.started, planID) {
+		r.started = append(r.started, planID)
+	}
 	r.wg.Add(1)
 	r.mu.Unlock()
 	go func() {
@@ -210,6 +216,13 @@ func (r *PlanRunner) Unfinished() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// Started names the plans this runner started, running or ended.
+func (r *PlanRunner) Started() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.started...)
 }
 
 // Wait blocks until every running plan has ended on its own.

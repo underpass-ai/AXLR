@@ -323,7 +323,7 @@ The result lists every artifact of the sessions the execution spanned, in delive
 | `completed` | The turn ended in an answer | 0 |
 | `needs_decision` | A call waits for a decision the run was not allowed to take; the session keeps it | 3 |
 | `interrupted` | The turn stopped before its end (cancelled, the process died, a rate limit, a provider failure, no candidate of the routing could take the request, or an approved plan was left to the console's background, which ends with the run); the session can be resumed | 1 |
-| `failed` | The loop returned an error, the provider refused the request in a way a resume repeats (the key, HTTP 401; the credits, 402; the request itself, such as an unknown model, 400), or the model kept repeating a failure (`tool loop: …`); the session is kept. Until 30 November 2026 a provider refusal ended `interrupted`. The session keeps the refusal, so `GetSession`'s `result` says `failed` too, until the next turn begins | 1 |
+| `failed` | The loop returned an error, the provider refused the request in a way a resume repeats (the key, HTTP 401; the credits, 402; the request itself, such as an unknown model, 400), a plan the run started ended short (`plan <id> ended partial: …`), or the model kept repeating a failure (`tool loop: …`); the session is kept. Until 30 November 2026 a provider refusal ended `interrupted`. The session keeps the refusal, so `GetSession`'s `result` says `failed` too, until the next turn begins | 1 |
 | `budget_exceeded` | A limit of the execution's budget ended it before the next request or call; the session can be resumed, its pending state intact | 1 |
 
 Where the result is:
