@@ -13,7 +13,7 @@ AXLR has no product telemetry: no usage statistics, crash reports or analytics a
 | `openrouter.ai` | An OpenRouter model is selected | The model request: prompts, tool definitions, tool results and the files the model read |
 | `api.anthropic.com`, `api.openai.com` | A `local_models` entry names `api: messages` or `api: responses` against them ([native APIs](configuration.md#native-apis)) | The model request, as above |
 | Your local model server | A local model is selected | The model request, as above; it stays on the host or network you configured |
-| `openrouter.ai`, then TypeSafe | Jev is on with `jev.provider` `openrouter`, the default: the setup assistant turns it on in a new settings file when an OpenRouter key exists, and the launch says so on stderr | The questions Jev judges: final answers, the turn's evidence and memory candidates |
+| `openrouter.ai`, then TypeSafe | Jev is on with `jev.provider` `openrouter`, the default: the setup assistant turns it on only when you answer yes to its question (default no); an OpenRouter key alone does not turn it on. The launch says so on stderr | The questions Jev judges: final answers, the turn's evidence and memory candidates |
 | `api.typesafe.ai` | Jev is on with `jev.provider` `typesafe`: the setup assistant chooses it when it finds or is given a TypeSafe key and no OpenRouter key | As above |
 | `api.github.com`, `github.com` | The console installs or updates the KMP and MADE engines, or `/repair` drives a pull request | Release downloads; for `/repair`, the repository operations you approved |
 | `registry.underpassai.com`, `api.registry.underpassai.com` | You search, install or publish catalog tools | Catalog index and manifest downloads; for publishing, the tool you approved |

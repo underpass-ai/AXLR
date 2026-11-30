@@ -96,6 +96,42 @@ func TestRunComposesTheLoopAndStarts(t *testing.T) {
 	}
 }
 
+// Jev on without its provider's key, or with a model it cannot ask for,
+// leaves Jev off with one notice and the service starts: many unattended
+// services can share one settings file. Through OpenRouter, Jev takes the
+// service's model key, so it is on and nothing is said.
+func TestRunStartsWithJevOffWhenItCannotBeAsked(t *testing.T) {
+	t.Setenv("TYPESAFE_API_KEY", "")
+	t.Setenv("OPENROUTER_API_KEY", "")
+	for name, tc := range map[string]struct{ jev, notice string }{
+		"typesafe without its key": {`{"final_check":true,"provider":"typesafe"}`, "Jev is off: no API key for Jev: TYPESAFE_API_KEY is not set"},
+		"an alias":                 {`{"tool":true,"model":"jev-latest"}`, "Jev is off: jev.model must be a pinned version such as jev-1.14"},
+		"openrouter":               {`{"tool":true,"final_check":true}`, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := serveConfig(t, `{"exec_sandbox":{"mode":"off"},"jev":`+tc.jev+`}`)
+			ctx, cancel := context.WithCancel(context.Background())
+			timer := time.AfterFunc(500*time.Millisecond, cancel)
+			defer timer.Stop()
+			var stdout, stderr bytes.Buffer
+			code := run(ctx, []string{"--config", path}, &stdout, &stderr)
+			output := stderr.String()
+			if code != 0 || strings.Contains(output, "test-key") {
+				t.Fatalf("code %d:\n%s", code, output)
+			}
+			if tc.notice == "" {
+				if strings.Contains(output, "Jev is off") {
+					t.Fatalf("Jev through OpenRouter is off:\n%s", output)
+				}
+				return
+			}
+			if strings.Count(output, "Jev is off") != 1 || !strings.Contains(output, "axlr-serve: "+tc.notice) {
+				t.Fatalf("notice %q not said once:\n%s", tc.notice, output)
+			}
+		})
+	}
+}
+
 // A settings file the configuration names must exist.
 func TestRunRefusesAMissingSettingsFile(t *testing.T) {
 	path := serveConfig(t, "{}")

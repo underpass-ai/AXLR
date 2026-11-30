@@ -381,7 +381,10 @@ const DefaultContextCapTokens = 75000
 // jobs, the plan's model and the ceremony profile; a section already set is
 // kept. Repair and the sandbox have no default a machine can decide.
 //
-// jevProvider is the provider whose key setup found ("" is OpenRouter): a
+// jev is whether setup turns Jev on: a TypeSafe key found, or a person who
+// said yes to Jev through their OpenRouter key; the key alone is not
+// consent. jevProvider is the provider whose key setup found ("" is
+// OpenRouter): a
 // new jev section names it with its default model, never one provider's id
 // under the other. An existing section is changed only for a TypeSafe key
 // found without an OpenRouter one: an OpenRouter key, which most people
