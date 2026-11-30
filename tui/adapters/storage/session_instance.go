@@ -52,6 +52,15 @@ type sessionInstance struct {
 	Incarnation  string   `json:"claim_incarnation,omitempty"`
 	Recalled2    []string `json:"recalled_memories,omitempty"`
 	Predecessor  string   `json:"predecessor,omitempty"`
+	// Settled are the memories Jev settled per turn, for /undo.
+	Settled []sessionSettled `json:"settled,omitempty"`
+}
+
+// sessionSettled is one settled memory: the turn's prompt index and the
+// memory's ref.
+type sessionSettled struct {
+	PromptIndex int    `json:"prompt_index"`
+	Ref         string `json:"ref"`
 }
 
 func (s *SessionStore) instancePath(id domain.SessionID) string {
@@ -74,6 +83,9 @@ func (s *SessionStore) readInstance(id domain.SessionID) *domain.SessionInstance
 		return nil
 	}
 	instance := domain.SessionInstance{Instance: record.Instance, Turns: record.Turns, Fence: record.Fence, TurnIndex: record.TurnIndex, ClaimRequests: record.ClaimRequests, ClaimCost: record.ClaimCost, Closed: record.Closed, LastRecord: record.LastRecord, Unavailable: record.Unavailable, Pending: record.Pending, Recalled: record.Recalled, OperationID: record.OperationID, ClaimAttempt: record.ClaimAttempt, ClaimedAt: parseInstant(record.ClaimedAt), LeaseMS: record.LeaseMS, Reported: parseInstant(record.ReportedAt), Reports: record.Reports, ClaimIncarnation: record.Incarnation, RecalledMemories: record.Recalled2, Predecessor: domain.SessionID(record.Predecessor)}
+	for _, settled := range record.Settled {
+		instance.Settled = append(instance.Settled, domain.SettledMemory{PromptIndex: settled.PromptIndex, Ref: settled.Ref})
+	}
 	if instance.Validate() != nil {
 		return nil
 	}
@@ -87,7 +99,7 @@ func (s *SessionStore) writeInstance(id domain.SessionID, instance *domain.Sessi
 		}
 		return nil
 	}
-	data, err := fitInstance(sessionInstance{Version: sessionInstanceVersion, Instance: instance.Instance, Turns: instance.Turns, Fence: instance.Fence, TurnIndex: instance.TurnIndex, ClaimRequests: instance.ClaimRequests, ClaimCost: instance.ClaimCost, Closed: instance.Closed, LastRecord: instance.LastRecord, Unavailable: instance.Unavailable, Pending: instance.Pending, Recalled: instance.Recalled, OperationID: instance.OperationID, ClaimAttempt: instance.ClaimAttempt, ClaimedAt: formatInstant(instance.ClaimedAt), LeaseMS: instance.LeaseMS, ReportedAt: formatInstant(instance.Reported), Reports: instance.Reports, Incarnation: instance.ClaimIncarnation, Recalled2: instance.RecalledMemories, Predecessor: string(instance.Predecessor)})
+	data, err := fitInstance(sessionInstance{Version: sessionInstanceVersion, Instance: instance.Instance, Turns: instance.Turns, Fence: instance.Fence, TurnIndex: instance.TurnIndex, ClaimRequests: instance.ClaimRequests, ClaimCost: instance.ClaimCost, Closed: instance.Closed, LastRecord: instance.LastRecord, Unavailable: instance.Unavailable, Pending: instance.Pending, Recalled: instance.Recalled, OperationID: instance.OperationID, ClaimAttempt: instance.ClaimAttempt, ClaimedAt: formatInstant(instance.ClaimedAt), LeaseMS: instance.LeaseMS, ReportedAt: formatInstant(instance.Reported), Reports: instance.Reports, Incarnation: instance.ClaimIncarnation, Recalled2: instance.RecalledMemories, Predecessor: string(instance.Predecessor), Settled: settledRecords(instance.Settled)})
 	if err != nil {
 		return err
 	}
@@ -132,4 +144,12 @@ func formatInstant(instant time.Time) string {
 		return ""
 	}
 	return instant.UTC().Format(time.RFC3339Nano)
+}
+
+func settledRecords(settled []domain.SettledMemory) []sessionSettled {
+	var out []sessionSettled
+	for _, memory := range settled {
+		out = append(out, sessionSettled{PromptIndex: memory.PromptIndex, Ref: memory.Ref})
+	}
+	return out
 }

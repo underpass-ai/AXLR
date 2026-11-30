@@ -47,6 +47,19 @@ func (e *ProviderError) Error() string {
 // knows), not the key, the credits, the request or a rate limit.
 func (e *ProviderError) Transient() bool { return e.Category == CategoryProviderFailure }
 
+// Lasting reports whether asking again, as it is, fails the same way: the
+// provider refused the key, the credits or the request itself (an unknown
+// model, a malformed body). A rate limit and a provider failure pass by
+// themselves. An execution that ends on a lasting failure is failed, not
+// interrupted (tui/domain/execution_result.go).
+func (e *ProviderError) Lasting() bool {
+	switch e.Category {
+	case CategoryAuthentication, CategoryInsufficientCredits, CategoryInvalidRequest:
+		return true
+	}
+	return false
+}
+
 // invalidModel recognises the messages providers send for a model id they
 // do not serve: OpenRouter's "… is not a valid model ID" and "No endpoints
 // found for …", the OpenAI-compatible servers' "model … does not exist" or

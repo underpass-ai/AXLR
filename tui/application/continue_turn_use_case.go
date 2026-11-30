@@ -593,6 +593,11 @@ func (u ContinueTurnUseCase) Execute(ctx context.Context, session *domain.Sessio
 		return err
 	}
 	*session = next
+	// The calls as the model asked for them, before any is refused: a call
+	// refused at the head still has its request line, with its arguments,
+	// before its outcome (until 30 November 2026 the first refused call of
+	// an answer had only tool.completed, issue #266).
+	requested := session.Export().Activity
 	// Reject only at the head: tool results must retain model order. Decision
 	// resolution must apply this lookup again as later calls reach the head.
 	if err := rejectUnknown(ctx, session, u.admission(), func(Event) error { return nil }); err != nil {
@@ -605,13 +610,31 @@ func (u ContinueTurnUseCase) Execute(ctx context.Context, session *domain.Sessio
 	activity := session.Export().Activity
 	for _, call := range result.Message.ToolCalls {
 		for _, record := range activity {
-			if record.Call.ID == call.ID {
-				if err := emit(Event{Kind: EventToolActivity, Tool: record}); err != nil {
-					return err
-				}
-				break
+			if record.Call.ID != call.ID {
+				continue
 			}
+			if record.Outcome != nil {
+				if before, asked := activityOf(requested, call.ID); asked && before.Outcome == nil {
+					if err := emit(Event{Kind: EventToolActivity, Tool: before}); err != nil {
+						return err
+					}
+				}
+			}
+			if err := emit(Event{Kind: EventToolActivity, Tool: record}); err != nil {
+				return err
+			}
+			break
 		}
 	}
 	return emit(Event{Kind: EventState, State: session.Status(), Usage: result.Usage})
+}
+
+// activityOf is the record of one call among the session's activity.
+func activityOf(activity []domain.PendingTool, id root.ToolCallID) (domain.PendingTool, bool) {
+	for _, record := range activity {
+		if record.Call.ID == id {
+			return record, true
+		}
+	}
+	return domain.PendingTool{}, false
 }

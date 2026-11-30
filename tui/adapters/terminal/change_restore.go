@@ -154,10 +154,12 @@ type undoMemories struct {
 	Err    error
 }
 
-// turnMemoryRefs are the refs of the memories axlr_remember recorded in a
-// turn. On 20 October 2026 /undo put calc.py back while the turn's
-// "Renamed div to divide" stayed current in KMP, and the next session
-// recalled a rename that had been undone.
+// turnMemoryRefs are the refs of the memories a turn left: those
+// axlr_remember recorded and the one Jev settled for it. On 20 October
+// 2026 /undo put calc.py back while the turn's "Renamed div to divide"
+// stayed current in KMP, and the next session recalled a rename that had
+// been undone; until 30 November 2026 the memory Jev settled was not
+// offered either, with the same result (issue #262).
 func turnMemoryRefs(state domain.SessionState, turn int) []string {
 	if turn <= 0 {
 		return nil
@@ -179,6 +181,13 @@ func turnMemoryRefs(state domain.SessionState, turn int) []string {
 		}
 		if json.Unmarshal([]byte(message.Content), &result) == nil && result.Accepted && result.Ref != "" && !slices.Contains(refs, result.Ref) {
 			refs = append(refs, result.Ref)
+		}
+	}
+	if state.Instance != nil {
+		for _, settled := range state.Instance.Settled {
+			if state.TurnsBefore(settled.PromptIndex+1) == turn && settled.Ref != "" && !slices.Contains(refs, settled.Ref) {
+				refs = append(refs, settled.Ref)
+			}
 		}
 	}
 	return refs

@@ -64,8 +64,10 @@ func (u ContinueTurnUseCase) offersRemember(s domain.Session) bool {
 }
 
 // hostRemember turns axlr_remember's arguments into a request: the
-// session's about (memoryAbout) unless one is named, labels for the session and
-// workspace, and a key derived from what is recorded.
+// session's about (memoryAbout) unless one is named, labels for the session,
+// the workspace and the execution's correlation ids (until 30 November
+// 2026 only the first two, issue #268), and a key derived from what is
+// recorded.
 func (u HostToolUseCase) hostRemember(ctx context.Context, session domain.Session, arguments root.JSONValue) (any, error) {
 	if u.Memory == nil {
 		return nil, errors.New("memory is not connected in this console")
@@ -127,7 +129,7 @@ func (u HostToolUseCase) hostRemember(ctx context.Context, session domain.Sessio
 		return nil, err
 	}
 	request := RememberRequest{About: about, Kind: args.Kind, Text: args.Text, SummaryEN: strings.TrimSpace(args.SummaryEN), Evidence: evidence,
-		Labels: map[string][]string{"session": {string(state.ID)}, "ws": {string(state.Workspace)}}}
+		Labels: labelCorrelation(map[string][]string{"session": {string(state.ID)}, "ws": {string(state.Workspace)}}, session)}
 	for _, link := range args.Links {
 		request.Links = append(request.Links, MemoryLink{Ref: link.Ref, Rel: link.Rel, Why: link.Why, Evidence: link.Evidence})
 	}

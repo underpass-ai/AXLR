@@ -62,18 +62,18 @@ func (c *SessionCeremony) settles(s domain.Session) bool {
 	return c != nil && c.Judge != nil && c.Journal != nil && !s.KeepsRequestsOnHost()
 }
 
-// settle asks Jev what the turn settled and records it. It runs after the
-// turn's record, only for a turn with results and no memory write of the
+// settle asks Jev what the turn settled and records it, returning the
+// memory's ref ("" when nothing was recorded). It runs after the turn's
+// record, only for a turn with results and no memory write of the
 // model's, under one timeout, and never fails the turn.
-func (c *SessionCeremony) settle(ctx context.Context, s domain.Session, instance domain.SessionInstance, record TurnRecord, stepRef string) {
+func (c *SessionCeremony) settle(ctx context.Context, s domain.Session, instance domain.SessionInstance, record TurnRecord, stepRef string) string {
 	if !c.settles(s) || !record.HasResults() || len(record.Memories) > 0 || strings.TrimSpace(record.Answer) == "" {
-		return
+		return ""
 	}
 	ctx, cancel := context.WithTimeout(ctx, settleTimeout)
 	defer cancel()
 	if c.Decisions.v2() {
-		c.settleV2(ctx, s, instance, record, stepRef)
-		return
+		return c.settleV2(ctx, s, instance, record, stepRef)
 	}
 	actions := record.Evidence(stepRef)[1:]
 	if len(actions) > settleActionLines {
@@ -81,40 +81,40 @@ func (c *SessionCeremony) settle(ctx context.Context, s domain.Session, instance
 	}
 	state, err := json.Marshal(map[string]any{"prompt": cut(record.Prompt, settlePromptBytes), "answer": cut(record.Answer, settleAnswerBytes), "actions": actions, "files_written": record.Files, "commands_run": record.Commands})
 	if err != nil {
-		return
+		return ""
 	}
 	gate, err := c.Judge.Judge(ctx, JudgementQuestion{State: string(state), Question: "Did this turn settle a decision, a constraint, a fix or an outcome worth reusing later in this project? Judge only from the prompt, the answer and the actions given: a greeting, a question answered from reading, or work that changed nothing durable settles nothing."})
 	if err != nil {
 		c.log("settle turn %d: %v", record.Turn, err)
-		return
+		return ""
 	}
 	if gate.Yes == nil || *gate.Yes < settleGateThreshold {
 		// The log says why nothing was recorded, as it does for a record.
 		if gate.Yes != nil {
 			c.log("settle turn %d: nothing durable (p=%.2f)", record.Turn, *gate.Yes)
 		}
-		return
+		return ""
 	}
 	candidates := settleSentences(record.Answer)
 	if len(candidates) == 0 {
 		c.log("settle turn %d: Jev saw something durable (p=%.2f) but the answer has no sentence to keep", record.Turn, *gate.Yes)
-		return
+		return ""
 	}
 	none := "none of them"
 	labels, sentences := optionLabels(candidates)
 	choice, err := c.Judge.Judge(ctx, JudgementQuestion{State: string(state), Question: "Which sentence of the answer states what this turn settled: the decision, constraint, fix or outcome worth reusing? Pick \"none of them\" when no sentence does.", Options: append(labels, none)})
 	if err != nil {
 		c.log("settle turn %d: %v", record.Turn, err)
-		return
+		return ""
 	}
 	text := sentences[choice.Choice]
 	if text == "" || choice.Choice == none || choice.Probabilities[choice.Choice] < settleSentenceThreshold {
-		return
+		return ""
 	}
 	kind, err := c.Judge.Judge(ctx, JudgementQuestion{State: text, Question: "Which kind of memory is this sentence: decision (a choice made), constraint (a rule that holds), success_path (what worked), error_path (what failed and why), observation (a fact seen), preference (how the person wants things done), or feedback (a correction the person gave)?", Options: settleKinds})
 	if err != nil {
 		c.log("settle turn %d: %v", record.Turn, err)
-		return
+		return ""
 	}
 	if kind.Choice == "" {
 		kind.Choice = "observation"
@@ -126,16 +126,17 @@ func (c *SessionCeremony) settle(ctx context.Context, s domain.Session, instance
 	}
 	entry := SettledEntry{About: about, Kind: kind.Choice, Text: text, SummaryEN: settledSummaryEN(kind.Choice, record),
 		Evidence: append([]string{stepRef, fmt.Sprintf("Jev judged the turn durable with p=%.2f", *gate.Yes)}, actions...), Key: fmt.Sprintf("axlr:settled:%s:%d:1", stateOf.ID, record.PromptIndex), Probability: *gate.Yes,
-		Labels: map[string][]string{"session": {string(stateOf.ID)}, "ws": {string(stateOf.Workspace)}, "judged_by": {"jev"}, "model": {record.Model}, "mode": {record.Mode}}}
+		Labels: labelCorrelation(map[string][]string{"session": {string(stateOf.ID)}, "ws": {string(stateOf.Workspace)}, "judged_by": {"jev"}, "model": {record.Model}, "mode": {record.Mode}}, s)}
 	if link := c.supersedes(ctx, instance, text, actions); link != nil {
 		entry.Links = []MemoryLink{*link}
 	}
 	ref, err := c.Journal.RecordSettled(ctx, entry)
 	if err != nil {
 		c.log("settle turn %d: %v", record.Turn, err)
-		return
+		return ""
 	}
 	c.log("turn %d settled a %s in %s: %s", record.Turn, entry.Kind, entry.About, ref)
+	return ref
 }
 
 // settledSummaryEN is the English search summary of a settled memory. It

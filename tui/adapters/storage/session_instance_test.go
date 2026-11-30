@@ -124,3 +124,19 @@ func TestFitInstanceTrimsWhatTheReadWouldRefuse(t *testing.T) {
 		t.Fatalf("%d bytes, record %q, pending %d", len(data), fitted.LastRecord, len(fitted.Pending))
 	}
 }
+
+// The memories Jev settled per turn survive the sidecar (issue #262).
+func TestSessionInstanceKeepsTheSettledMemories(t *testing.T) {
+	store, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	instance := domain.SessionInstance{Instance: "axlr-session-x", Settled: []domain.SettledMemory{{PromptIndex: 3, Ref: "project:x:entry:decision:a"}}}
+	if err := store.writeInstance("0123456789abcdef0123456789abcdef", &instance); err != nil {
+		t.Fatal(err)
+	}
+	read := store.readInstance("0123456789abcdef0123456789abcdef")
+	if read == nil || len(read.Settled) != 1 || read.Settled[0] != instance.Settled[0] {
+		t.Fatalf("read %+v", read)
+	}
+}

@@ -64,6 +64,11 @@ type SessionInstance struct {
 	// "ref text" per line, bounded; Jev reads them to say what a settled
 	// turn supersedes (decision F5).
 	RecalledMemories []string
+	// Settled are the memories Jev settled for the session's turns, by the
+	// prompt each turn began with, the latest MaxSettledMemories: /undo
+	// offers to close a turn's with its files (until 30 November 2026 only
+	// the model's axlr_remember memories were offered, issue #262).
+	Settled []SettledMemory
 }
 
 // MaxSessionRecordBytes bounds LastRecord.

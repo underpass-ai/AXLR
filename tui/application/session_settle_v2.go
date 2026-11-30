@@ -20,7 +20,7 @@ import (
 // JudgeDecisions.Supersede allows it, and its failure or abstention
 // records the new memory without a link. Nothing falls back to the legacy
 // questions.
-func (c *SessionCeremony) settleV2(ctx context.Context, s domain.Session, instance domain.SessionInstance, record TurnRecord, stepRef string) {
+func (c *SessionCeremony) settleV2(ctx context.Context, s domain.Session, instance domain.SessionInstance, record TurnRecord, stepRef string) string {
 	actions := record.Evidence(stepRef)[1:]
 	if len(actions) > settleActionLines {
 		actions = actions[:settleActionLines]
@@ -28,17 +28,17 @@ func (c *SessionCeremony) settleV2(ctx context.Context, s domain.Session, instan
 	evidence, err := JudgeTurnEvidenceOf(s.Messages(), record.PromptIndex, false)
 	if err != nil {
 		c.log("settle turn %d (%s): %v", record.Turn, JudgeV2Version, err)
-		return
+		return ""
 	}
 	turn := evidence.Dossier()
 	gate, _, err := c.askV2(ctx, JudgeFamilyGate, turn)
 	if err != nil {
 		c.log("settle turn %d (%s): gate: %v", record.Turn, JudgeV2Version, err)
-		return
+		return ""
 	}
 	if *gate.Yes < settleGateThreshold {
 		c.log("settle turn %d (%s): nothing durable (p=%.2f)", record.Turn, JudgeV2Version, *gate.Yes)
-		return
+		return ""
 	}
 	// The sentences come from the whole answer, not the record's excerpt;
 	// settleSentences keeps its own bounds (at most settleCandidates).
@@ -46,23 +46,23 @@ func (c *SessionCeremony) settleV2(ctx context.Context, s domain.Session, instan
 	sentence, compiled, err := c.askV2(ctx, JudgeFamilySentence, turn)
 	if errors.Is(err, ErrJudgeNoCandidates) {
 		c.log("settle turn %d (%s): Jev saw something durable (p=%.2f) but the answer has no sentence to keep", record.Turn, JudgeV2Version, *gate.Yes)
-		return
+		return ""
 	}
 	if err != nil {
 		c.log("settle turn %d (%s): sentence: %v", record.Turn, JudgeV2Version, err)
-		return
+		return ""
 	}
 	text, abstained, err := compiled.Choice(sentence)
 	if err != nil || abstained {
 		if err != nil {
 			c.log("settle turn %d (%s): sentence: %v", record.Turn, JudgeV2Version, err)
 		}
-		return
+		return ""
 	}
 	kind, compiled, err := c.askV2(ctx, JudgeFamilyKind, JudgeDossier{Prompt: evidence.PersonRequest, Answer: text})
 	if err != nil {
 		c.log("settle turn %d (%s): kind: %v", record.Turn, JudgeV2Version, err)
-		return
+		return ""
 	}
 	stateOf := s.Export()
 	project := c.about(ctx, stateOf)
@@ -74,16 +74,17 @@ func (c *SessionCeremony) settleV2(ctx context.Context, s domain.Session, instan
 	// redacted, as the record's answer is.
 	entry := SettledEntry{About: about, Kind: kind.Choice, Text: Redact(text), SummaryEN: settledSummaryEN(kind.Choice, record),
 		Evidence: append([]string{stepRef, fmt.Sprintf("Jev (%s) judged the turn durable with p=%.2f", JudgeV2Version, *gate.Yes)}, actions...), Key: fmt.Sprintf("axlr:settled:%s:%d:1", stateOf.ID, record.PromptIndex), Probability: *gate.Yes,
-		Labels: map[string][]string{"session": {string(stateOf.ID)}, "ws": {string(stateOf.Workspace)}, "judged_by": {"jev"}, "judge_policy": {JudgeV2Version}, "model": {record.Model}, "mode": {record.Mode}}}
+		Labels: labelCorrelation(map[string][]string{"session": {string(stateOf.ID)}, "ws": {string(stateOf.Workspace)}, "judged_by": {"jev"}, "judge_policy": {JudgeV2Version}, "model": {record.Model}, "mode": {record.Mode}}, s)}
 	if link := c.supersedesV2(ctx, instance, entry, project, actions, stepRef); link != nil {
 		entry.Links = []MemoryLink{*link}
 	}
 	ref, err := c.Journal.RecordSettled(ctx, entry)
 	if err != nil {
 		c.log("settle turn %d: %v", record.Turn, err)
-		return
+		return ""
 	}
 	c.log("turn %d settled a %s in %s: %s", record.Turn, entry.Kind, entry.About, ref)
+	return ref
 }
 
 // supersedesV2 asks, when the policy allows it, which recalled memory the
