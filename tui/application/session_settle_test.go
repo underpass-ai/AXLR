@@ -203,3 +203,22 @@ func TestSettleSentencesAndRecalledMemories(t *testing.T) {
 		t.Fatalf("%q", lines)
 	}
 }
+
+// Issue #262: the ref of the memory Jev settled is kept with the turn's
+// prompt, so /undo can offer to close it; a turn Jev settled nothing for
+// keeps none.
+func TestSettledMemoryIsKeptWithItsTurn(t *testing.T) {
+	c, _, _, _ := sessionCeremonyFor(t, &fakeEngine{})
+	c.Judge = &scriptedJudge{gate: 0.8, sentence: "Las fechas del parser se guardan en UTC, como pide la RFC 3339", sentenceP: 0.7, kind: "decision"}
+	journal, s := settledTurn(t, c, nil)
+	instance, _ := s.Instance()
+	if len(journal.settled) != 1 || len(instance.Settled) != 1 || instance.Settled[0].PromptIndex != 0 || instance.Settled[0].Ref != journal.settled[0].About+":entry:decision:1" {
+		t.Fatalf("settled %+v", instance.Settled)
+	}
+	c, _, _, _ = sessionCeremonyFor(t, &fakeEngine{})
+	c.Judge = &scriptedJudge{gate: 0.1}
+	_, s = settledTurn(t, c, nil)
+	if instance, _ := s.Instance(); len(instance.Settled) != 0 {
+		t.Fatalf("settled %+v", instance.Settled)
+	}
+}

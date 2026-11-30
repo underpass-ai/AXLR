@@ -251,7 +251,7 @@ func (c *SessionCeremony) BeginTurn(ctx context.Context, s *domain.Session) {
 // EndTurn completes the turn step with the turn's record and writes its
 // results to KMP, then saves the session.
 func (c *SessionCeremony) EndTurn(ctx context.Context, s *domain.Session) error {
-	if !c.recordsTurn(*s) {
+	if !c.recordsTurn(*s) || waitsForDecision(*s) {
 		return nil
 	}
 	instance, _ := s.Instance()
@@ -263,6 +263,16 @@ func (c *SessionCeremony) EndTurn(ctx context.Context, s *domain.Session) error 
 	// The turn is over even when the person pressed Esc while Jev judged
 	// it: the record is saved regardless.
 	return c.Store.Save(context.WithoutCancel(ctx), *s)
+}
+
+// waitsForDecision reports a turn stopped at a card: it is not over, so it
+// has no record yet, and its claim is kept for the decision that resumes
+// it. Until 30 November 2026 each pause completed the step and wrote the
+// turn's entry with every call "unknown" under the turn's key, and the
+// real record, written at the end under the same key, was dropped as a
+// duplicate (issue #261).
+func waitsForDecision(s domain.Session) bool {
+	return s.Status() == domain.StatusApproval && len(s.Pending()) > 0
 }
 
 // recordsTurn reports whether the session's turn ends in a record:
@@ -328,7 +338,14 @@ func (c *SessionCeremony) complete(ctx context.Context, s *domain.Session, insta
 		}
 		instance.Pending = c.journal(ctx, append(instance.Pending, encodeEntry(entry)))
 		if !record.Interrupted {
-			c.settle(ctx, *s, instance, record, stepRef)
+			// The settled memory's ref is kept with the turn's prompt, so
+			// /undo offers to close it with the turn (issue #262).
+			if ref := c.settle(ctx, *s, instance, record, stepRef); ref != "" {
+				instance.Settled = append(instance.Settled, domain.SettledMemory{PromptIndex: record.PromptIndex, Ref: ref})
+				if extra := len(instance.Settled) - domain.MaxSettledMemories; extra > 0 {
+					instance.Settled = instance.Settled[extra:]
+				}
+			}
 		}
 	} else if len(instance.Pending) > 0 {
 		instance.Pending = c.journal(ctx, instance.Pending)
@@ -452,6 +469,12 @@ func (c *SessionCeremony) completeInterrupted(ctx context.Context, s *domain.Ses
 // closing turn carries the summary, and the closed transition reaches DONE.
 // Nothing here stops the console from exiting; failures are logged.
 func (c *SessionCeremony) Close(ctx context.Context, s *domain.Session, reason string) error {
+	if waitsForDecision(*s) {
+		// --exec exits 3 here and --decide continues the turn: the
+		// instance stays open for its record, and the run that ends the
+		// turn closes it.
+		return nil
+	}
 	return c.end(ctx, s, reason, sessionClosedTrigger, map[string]any{"closed": true})
 }
 

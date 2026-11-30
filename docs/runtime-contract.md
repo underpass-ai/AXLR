@@ -235,7 +235,7 @@ Where the ids go, as given:
 - Every `--exec --json` line carries a `correlation` object (absent without one), and the result repeats it in `correlation`.
 - Every event the service journals for the session carries `correlation` in its payload: `operation.accepted`, `turn.started`, `text.delta`, the tool events, `approval.required`, `approval.decision`, `turn.completed`, `turn.interrupted`, `operation.failed`, `session.continued` and `session.closed`.
 - Every record of the diagnostics trace the turn's loop writes carries `correlation`; in `--exec` the run's whole trace does, the adapters' records included.
-- The turn's record in the session's MADE instance carries `correlation`, and its KMP entries are labelled `bot_id`, `task_id`, `execution_id` and `trace_id`.
+- The turn's record in the session's MADE instance carries `correlation`, and its KMP entries are labelled `bot_id`, `task_id`, `execution_id` and `trace_id`: the turn entries, the close, the memories the execution writes with `axlr_remember` and the one Jev settles for a turn (until 30 November 2026 the last two carried only `session` and `ws`). A `kmp_write_memory` the model sends through `axlr_call_tool` carries the labels the model gives it.
 - A successor session carries the correlation on.
 
 The model never reads them: they are in no prompt, no guidance and no tool result.
@@ -321,8 +321,8 @@ The result lists every artifact of the sessions the execution spanned, in delive
 |---|---|---|
 | `completed` | The turn ended in an answer | 0 |
 | `needs_decision` | A call waits for a decision the run was not allowed to take; the session keeps it | 3 |
-| `interrupted` | The turn stopped before its end (cancelled, or the process died); the session can be resumed | 1 |
-| `failed` | The loop returned an error, or the model kept repeating a failure (`tool loop: …`); the session is kept | 1 |
+| `interrupted` | The turn stopped before its end (cancelled, the process died, a rate limit, a provider failure, or no candidate of the routing could take the request); the session can be resumed | 1 |
+| `failed` | The loop returned an error, the provider refused the request in a way a resume repeats (the key, HTTP 401; the credits, 402; the request itself, such as an unknown model, 400), or the model kept repeating a failure (`tool loop: …`); the session is kept. Until 30 November 2026 a provider refusal ended `interrupted`. `GetSession`'s `result`, read from the session alone, still says `interrupted` for those | 1 |
 | `budget_exceeded` | A limit of the execution's budget ended it before the next request or call; the session can be resumed, its pending state intact | 1 |
 
 Where the result is:
@@ -391,7 +391,7 @@ Where the receipt is:
 | `reasoning` | — | Readable reasoning as it streams |
 | `text` | `text.delta` | Answer text |
 | `steered` | — | A message from `--steer-file` went to the model: its `text` |
-| `tool.requested`, `tool.completed` | `tool.requested`, `tool.completed` | A call is made, and its outcome recorded. On the command's lines `tool.requested` carries the call's `arguments`, compact, left out past 8 KiB, and both lines carry `plugin_tool` (`plugin/tool`) when the call reaches a plugin's tool, by its name, its opaque `mcp_…` alias or through `axlr_call_tool`; and `tool.completed` its `status` (`ok` or `failed`) and, when failed, its answer as `error`, on one line (its lines joined with ` \| `) and at most 2 KiB, a longer one keeping its beginning and its end with ` … ` between (until 12 November 2026, its first line and 240 characters) |
+| `tool.requested`, `tool.completed` | `tool.requested`, `tool.completed` | A call is made, and its outcome recorded. Every call has its `tool.requested` before its `tool.completed`, one refused before it runs included (until 30 November 2026 a refused first call of an answer had only `tool.completed`). On the command's lines `tool.requested` carries the call's `arguments`, compact, left out past 8 KiB, and both lines carry `plugin_tool` (`plugin/tool`) when the call reaches a plugin's tool, by its name, its opaque `mcp_…` alias or through `axlr_call_tool`; and `tool.completed` its `status` (`ok` or `failed`) and, when failed, its answer as `error`, on one line (its lines joined with ` \| `) and at most 2 KiB, a longer one keeping its beginning and its end with ` … ` between (until 12 November 2026, its first line and 240 characters) |
 | `artifact` | `artifact` | `axlr_deliver` delivered an artifact: the line's (or payload's) `artifact`, after its `tool.completed` |
 | `session.continued` | `session.continued` | The context cap opened a successor |
 | `decision.required` | `approval.required` | A call waits |
