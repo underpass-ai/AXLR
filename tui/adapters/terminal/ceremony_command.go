@@ -168,7 +168,7 @@ func ceremoniesContent(listed []application.CeremonyDefinitionSummary, err error
 		b.WriteString(theme.T("ceremonies.none"))
 	default:
 		for _, item := range listed {
-			fmt.Fprintf(&b, "%s %s · %s\n  %s\n", item.Name, item.Version, theme.Tf("ceremonies.steps", item.Steps), singleLine(item.Description))
+			fmt.Fprintf(&b, "%s %s · %s\n  %s\n", item.Name, item.Version, theme.Tn("ceremonies.steps", item.Steps, item.Steps), singleLine(item.Description))
 		}
 		b.WriteString("\n" + theme.T("ceremonies.hint"))
 	}

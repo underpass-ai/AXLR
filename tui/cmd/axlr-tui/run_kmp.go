@@ -99,7 +99,7 @@ func prepareKMPStore(ctx context.Context, registrations []plugins.Registration, 
 		return kmpstore.Counter{CLI: cli}.Count(ctx, selection, about, env)
 	}
 	store.Save = func(ctx context.Context, about string) (application.BundleSaved, error) {
-		path, events, err := kmpstore.Exporter{CLI: cli}.Export(ctx, selection, about, env)
+		path, events, err := kmpstore.Exporter{CLI: cli, Workspace: workspace}.Export(ctx, selection, about, env)
 		return application.BundleSaved{Path: path, About: about, Events: events}, err
 	}
 	if store.Report, err = preparer.Prepare(ctx, store.Selection, r.Env); err != nil {
