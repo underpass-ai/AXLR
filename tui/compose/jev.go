@@ -3,6 +3,7 @@ package compose
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/underpass-ai/AXLR/tui/adapters/storage"
@@ -10,31 +11,66 @@ import (
 	"github.com/underpass-ai/AXLR/tui/application"
 )
 
-// JevJudge builds the TypeSafe Jev judge when settings enable it; nil keeps
-// Jev off and sends nothing to TypeSafe.
-func JevJudge(settings *storage.JevSettings, getenv func(string) string) (*application.Judge, error) {
+// Jev is the judge a launch connected and how: Judge is nil when Jev is
+// off. Provider is the route the settings chose, with its key variable and
+// default model; Key is the key used, for the launch to redact. Notice says
+// why Jev is off although a switch is on: a missing key or a model the
+// settings cannot ask for. It never stops the launch, since many unattended
+// consoles can share one settings file.
+type Jev struct {
+	Judge    *application.Judge
+	Provider typesafe.Provider
+	Model    string
+	Key      string
+	Notice   string
+}
+
+// JevJudge builds the Jev judge when settings enable it. getenv resolves the
+// provider's key variable (OPENROUTER_API_KEY or TYPESAFE_API_KEY); the
+// caller hands it the key it resolved for that variable, saved credentials
+// included. The error is a settings combination the reader also refuses.
+func JevJudge(settings *storage.JevSettings, getenv func(string) string) (Jev, error) {
 	if !settings.Enabled() {
-		return nil, nil
+		return Jev{}, nil
 	}
 	policy, err := application.ParseJudgePolicy(settings.JudgePolicy)
 	if err != nil {
-		return nil, err
+		return Jev{}, err
 	}
 	if settings.V2Supersede && policy != application.JudgePolicyAXLRv2 {
-		return nil, errors.New("jev.v2_supersede needs jev.judge_policy axlr-v2")
+		return Jev{}, errors.New("jev.v2_supersede needs jev.judge_policy axlr-v2")
 	}
-	client, err := typesafe.New(typesafe.Config{APIKey: getenv("TYPESAFE_API_KEY"), Model: settings.Model, Timeout: time.Duration(settings.TimeoutMS) * time.Millisecond})
+	provider, err := typesafe.LookupProvider(settings.Provider)
 	if err != nil {
-		return nil, fmt.Errorf("jev: %w", err)
+		return Jev{}, err
 	}
 	model := settings.Model
 	if model == "" {
-		model = typesafe.DefaultModel
+		model = provider.DefaultModel
+	}
+	key := strings.TrimSpace(getenv(provider.KeyVariable))
+	jev := Jev{Provider: provider, Model: model, Key: key}
+	client, err := typesafe.New(typesafe.Config{Provider: provider.Name, APIKey: key, Model: model, Timeout: time.Duration(settings.TimeoutMS) * time.Millisecond})
+	if err != nil {
+		jev.Notice = fmt.Sprintf("Jev is off: %v", err)
+		if errors.Is(err, typesafe.ErrMissingKey) {
+			jev.Notice += missingKeyHint(provider)
+		}
+		return jev, nil
 	}
 	decisions := application.JudgeDecisions{Policy: policy, Supersede: settings.V2Supersede, Model: model}
-	// The guard stops asking once TypeSafe refuses the key or the credits
-	// (issue #298).
-	return &application.Judge{Port: &application.GuardedJudgement{Port: client}, Tool: settings.Tool, FinalCheck: settings.FinalCheck, Threshold: settings.FinalThreshold, Decisions: decisions}, nil
+	// The guard stops asking once the provider refuses the key or the
+	// credits (issue #298).
+	jev.Judge = &application.Judge{Port: &application.GuardedJudgement{Port: client}, Tool: settings.Tool, FinalCheck: settings.FinalCheck, Threshold: settings.FinalThreshold, Decisions: decisions}
+	return jev, nil
+}
+
+// missingKeyHint names the other route, which needs the other key.
+func missingKeyHint(provider typesafe.Provider) string {
+	if provider.Name == typesafe.ProviderOpenRouter {
+		return ` (set it, or set jev.provider to "typesafe" to use TYPESAFE_API_KEY)`
+	}
+	return ` (set it, or set jev.provider to "openrouter" to use OPENROUTER_API_KEY)`
 }
 
 // SettleWith hands Jev to the settlement under the final check's policy:

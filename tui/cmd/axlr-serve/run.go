@@ -129,11 +129,22 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	locals.Windows.Calibration = calibration
-	judge, err := compose.JevJudge(settings.Jev, os.Getenv)
+	// Through OpenRouter Jev takes the service's model key; a missing key
+	// or a model it cannot ask for leaves Jev off, and the service starts.
+	jev, err := compose.JevJudge(settings.Jev, func(name string) string {
+		if name == "OPENROUTER_API_KEY" {
+			return key
+		}
+		return os.Getenv(name)
+	})
 	if err != nil {
 		fmt.Fprintln(stderr, "axlr-serve:", err)
 		return 1
 	}
+	if jev.Notice != "" {
+		note(jev.Notice)
+	}
+	judge := jev.Judge
 	sessions, err := service.OpenSessions(cfg)
 	if err != nil {
 		fmt.Fprintln(stderr, "axlr-serve: state unavailable")

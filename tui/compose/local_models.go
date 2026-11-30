@@ -108,8 +108,10 @@ func connect(local storage.LocalModel, key string, httpClient *http.Client) (loc
 }
 
 // PluginGetenv resolves host variables for plugins and refuses the model
-// keys: OPENROUTER_API_KEY and every local model's api_key_env.
-// TYPESAFE_API_KEY stays available: KMP reads it for its own Jev features.
+// keys: OPENROUTER_API_KEY and every local model's api_key_env. Jev's key
+// through OpenRouter (the default jev.provider) is OPENROUTER_API_KEY, so it
+// is refused too. TYPESAFE_API_KEY, Jev's key under jev.provider typesafe,
+// stays available: KMP reads it for its own Jev features.
 func (s LocalModels) PluginGetenv(getenv func(string) string, refused *string) func(string) string {
 	return func(name string) string {
 		if s.KeyEnvs[name] {

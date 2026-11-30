@@ -124,7 +124,7 @@ func TestJudgeV2ReplaysTheLabsAnswers(t *testing.T) {
 			}
 			reply, _ := json.Marshal(map[string]any{"model": receipt.Model, "answers": receipt.Answers})
 			transport := &replayTransport{t: t, digest: receipt.Hash, reply: reply}
-			client, err := typesafe.New(typesafe.Config{APIKey: "local-fixture-only", Model: receipt.Model, HTTPClient: &http.Client{Transport: transport}})
+			client, err := typesafe.New(typesafe.Config{Provider: typesafe.ProviderTypeSafe, APIKey: "local-fixture-only", Model: receipt.Model, HTTPClient: &http.Client{Transport: transport}})
 			if err != nil {
 				t.Fatal(err)
 			}

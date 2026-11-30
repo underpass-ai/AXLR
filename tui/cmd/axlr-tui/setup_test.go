@@ -88,12 +88,20 @@ func TestSetupSavesTheKeyARecommendedLightModelAndInstallsTheEngines(t *testing.
 		{Engine: "made", Status: "installed", Version: "0.10.0", Detail: "work identity axlr-work-1"},
 		{Engine: "kmp", Status: "installed", Version: "0.25.0", Detail: "memory store /m"},
 	}}
-	// Spanish from the environment; OpenRouter, the first recommendation,
-	// a Jev key; the engines install without a question.
+	// Spanish from the environment; OpenRouter, the first recommendation;
+	// the typed OpenRouter key reaches Jev too, so no TypeSafe key is
+	// asked; the engines install without a question.
 	env["LANG"] = "es_ES.UTF-8"
 	w, out := wizard(t, env, "1\n\n", engines)
-	secrets := []string{"sk-or-typed", "ts-typed"}
-	w.secret = func() (string, error) { key := secrets[0]; secrets = secrets[1:]; return key, nil }
+	secrets := []string{"sk-or-typed"}
+	w.secret = func() (string, error) {
+		if len(secrets) == 0 {
+			t.Fatal("a second key was asked")
+		}
+		key := secrets[0]
+		secrets = secrets[1:]
+		return key, nil
+	}
 	var usedKey string
 	w.catalog = func(_ context.Context, key string) ([]domain.AvailableModel, error) {
 		usedKey = key
@@ -110,8 +118,11 @@ func TestSetupSavesTheKeyARecommendedLightModelAndInstallsTheEngines(t *testing.
 		t.Fatalf("settings %+v key %q\n%s", settings, usedKey, out)
 	}
 	credentials, err := storage.CredentialsStore{Path: w.paths.credentials}.Load()
-	if err != nil || credentials.OpenRouterAPIKey != "sk-or-typed" || credentials.TypeSafeAPIKey != "ts-typed" {
+	if err != nil || credentials.OpenRouterAPIKey != "sk-or-typed" || credentials.TypeSafeAPIKey != "" {
 		t.Fatalf("%+v %v", credentials, err)
+	}
+	if settings.Jev == nil || settings.Jev.Provider != "openrouter" || settings.Jev.Model != "jev-1.14" || !strings.Contains(out.String(), "Tu clave de OpenRouter también llega a Jev") {
+		t.Fatalf("jev %+v\n%s", settings.Jev, out)
 	}
 	if len(engines.approvals) != 1 || engines.approvals[0] != "auto" {
 		t.Fatalf("approvals %v", engines.approvals)
@@ -125,7 +136,7 @@ func TestSetupSavesTheKeyARecommendedLightModelAndInstallsTheEngines(t *testing.
 			t.Fatalf("output lacks %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out.String(), "sk-or-typed") || strings.Contains(out.String(), "ts-typed") {
+	if strings.Contains(out.String(), "sk-or-typed") {
 		t.Fatal("a key was printed")
 	}
 }
@@ -133,10 +144,11 @@ func TestSetupSavesTheKeyARecommendedLightModelAndInstallsTheEngines(t *testing.
 func TestSetupUsesTheEnvironmentKeyWithoutSavingIt(t *testing.T) {
 	env := cliEnv(t)
 	engines := &fakeEngines{}
-	// The environment's key decides the provider and the light model; no
-	// Jev key (Enter); the engines install without a question.
+	// The environment's key decides the provider and the light model, and
+	// reaches Jev through OpenRouter; nothing is asked; the engines install
+	// without a question.
 	env["TYPESAFE_API_KEY"] = ""
-	w, out := wizard(t, env, "\n", engines)
+	w, out := wizard(t, env, "", engines)
 	w.catalog = func(context.Context, string) ([]domain.AvailableModel, error) {
 		return []domain.AvailableModel{available(t, "z-ai/glm-5.3-flash", 1048576, "0.00000015", "0.0000005"), available(t, "anthropic/claude-haiku-5.5", 1000000, "0.0000001", "0.0000005")}, nil
 	}
@@ -144,8 +156,8 @@ func TestSetupUsesTheEnvironmentKeyWithoutSavingIt(t *testing.T) {
 		t.Fatal(err, out)
 	}
 	settings := savedSettings(t, w)
-	if settings.Model != "z-ai/glm-5.3-flash" || settings.Language != "en" || settings.Jev == nil || settings.Jev.Enabled() {
-		t.Fatalf("%+v", settings)
+	if settings.Model != "z-ai/glm-5.3-flash" || settings.Language != "en" || settings.Jev == nil || !settings.Jev.Enabled() || settings.Jev.Provider != "openrouter" || settings.Jev.Model != "jev-1.14" {
+		t.Fatalf("%+v %+v", settings, settings.Jev)
 	}
 	if _, err := os.Stat(w.paths.credentials); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("the environment key was copied to credentials.json")
@@ -251,10 +263,16 @@ func TestSetupReportsAnUnsupportedPlatform(t *testing.T) {
 	}
 }
 
+// Input that ends at a question stops the setup: at the model's, and at
+// the TypeSafe key's (asked when there is no OpenRouter key).
 func TestSetupStopsWhenInputEnds(t *testing.T) {
-	w, _ := wizard(t, cliEnv(t), "", &fakeEngines{})
-	if err := w.run(context.Background()); !errors.Is(err, errSetupInterrupted) {
-		t.Fatal(err)
+	for _, input := range []string{"", "3\n"} {
+		env := cliEnv(t)
+		delete(env, "OPENROUTER_API_KEY")
+		w, out := wizard(t, env, input, &fakeEngines{})
+		if err := w.run(context.Background()); !errors.Is(err, errSetupInterrupted) {
+			t.Fatalf("%q: %v\n%s", input, err, out)
+		}
 	}
 }
 
@@ -364,10 +382,15 @@ func TestRunUsesTheKeyTheSetupSaved(t *testing.T) {
 // setup wrote the engines required, so no launch could start; a re-run
 // with a TypeSafe key left Jev off although it said "Jev on"; and LANG
 // replaced the language a saved settings file had.
+//
+// Since Jev goes through OpenRouter, a TypeSafe key found without an
+// OpenRouter one also names TypeSafe on a section written before
+// jev.provider, keeping its model as written.
 func TestSetupRerunKeepsTheLanguageTurnsJevOnAndRequiresNoMissingEngines(t *testing.T) {
 	env := cliEnv(t)
+	delete(env, "OPENROUTER_API_KEY")
 	env["LANG"] = "en_US.UTF-8"
-	w, out := wizard(t, env, "", &fakeEngines{err: application.ErrEngineUpdatePlatform})
+	w, out := wizard(t, env, "3\n", &fakeEngines{err: application.ErrEngineUpdatePlatform})
 	if err := w.settings.Change(context.Background(), func(s *storage.UserSettings) {
 		s.Language = "es"
 		s.Jev = &storage.JevSettings{FinalThreshold: 0.5, Model: "jev-1.13.0", TimeoutMS: 20000}
@@ -379,8 +402,57 @@ func TestSetupRerunKeepsTheLanguageTurnsJevOnAndRequiresNoMissingEngines(t *test
 		t.Fatal(err, out)
 	}
 	settings := savedSettings(t, w)
-	if settings.Language != "es" || settings.Jev == nil || !settings.Jev.Tool || !settings.Jev.FinalCheck || settings.Engines == nil || settings.Engines.Required {
+	if settings.Language != "es" || settings.Jev == nil || !settings.Jev.Tool || !settings.Jev.FinalCheck || settings.Jev.Provider != "typesafe" || settings.Jev.Model != "jev-1.13.0" || settings.Engines == nil || settings.Engines.Required {
 		t.Fatalf("language %q jev %+v engines %+v\n%s", settings.Language, settings.Jev, settings.Engines, out)
+	}
+	if !strings.Contains(out.String(), "Jev on,") {
+		t.Fatalf("the summary does not say Jev is on:\n%s", out)
+	}
+}
+
+// Without an OpenRouter key the setup asks for a TypeSafe key, and Jev
+// goes to TypeSafe with TypeSafe's id.
+func TestSetupWithoutAnOpenRouterKeyAsksForATypeSafeKey(t *testing.T) {
+	env := cliEnv(t)
+	delete(env, "OPENROUTER_API_KEY")
+	w, out := wizard(t, env, "3\n", &fakeEngines{})
+	w.secret = func() (string, error) { return "ts-typed", nil }
+	if err := w.run(context.Background()); err != nil {
+		t.Fatal(err, out)
+	}
+	settings := savedSettings(t, w)
+	if !settings.Jev.Enabled() || settings.Jev.Provider != "typesafe" || settings.Jev.Model != "jev-1.14.0" {
+		t.Fatalf("jev %+v\n%s", settings.Jev, out)
+	}
+	credentials, err := storage.CredentialsStore{Path: w.paths.credentials}.Load()
+	if err != nil || credentials.TypeSafeAPIKey != "ts-typed" || strings.Contains(out.String(), "ts-typed") || !strings.Contains(out.String(), "No OpenRouter key: a TypeSafe key for Jev") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// An OpenRouter key reaches Jev, but a re-run does not turn on a section
+// someone turned off, and the summary says it is off.
+func TestSetupRerunWithAnOpenRouterKeyKeepsJevOff(t *testing.T) {
+	env := cliEnv(t)
+	env["TYPESAFE_API_KEY"] = "ts-env"
+	w, out := wizard(t, env, "", &fakeEngines{})
+	w.catalog = func(context.Context, string) ([]domain.AvailableModel, error) {
+		return []domain.AvailableModel{available(t, "z-ai/glm-5.3-flash", 1048576, "0.00000015", "0.0000005")}, nil
+	}
+	if err := w.settings.Change(context.Background(), func(s *storage.UserSettings) {
+		s.Jev = &storage.JevSettings{FinalThreshold: 0.5, Model: "jev-1.13.0", TimeoutMS: 20000}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.run(context.Background()); err != nil {
+		t.Fatal(err, out)
+	}
+	settings := savedSettings(t, w)
+	if settings.Jev.Enabled() || settings.Jev.Provider != "" || settings.Jev.Model != "jev-1.13.0" {
+		t.Fatalf("jev %+v\n%s", settings.Jev, out)
+	}
+	if !strings.Contains(out.String(), "Your OpenRouter key also reaches Jev") || !strings.Contains(out.String(), "Jev off,") {
+		t.Fatalf("output:\n%s", out)
 	}
 }
 

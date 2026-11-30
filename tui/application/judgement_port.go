@@ -84,7 +84,8 @@ type Judge struct {
 	Decisions  JudgeDecisions
 }
 
-// Jev answers at TypeSafe, off this machine: a session whose routing
+// Jev answers off this machine, through OpenRouter or at TypeSafe: a
+// session whose routing
 // keeps its requests on the host is neither offered axlr_judge nor
 // checked nor settled by Jev (Session.KeepsRequestsOnHost).
 func (j *Judge) offersTool(s domain.Session) bool {

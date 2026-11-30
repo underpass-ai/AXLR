@@ -11,7 +11,8 @@ Nothing changes for an installation that does not set the field. Issue [#148](ht
   "tool": true,
   "final_check": true,
   "final_threshold": 0.5,
-  "model": "jev-1.13.0",
+  "provider": "openrouter",
+  "model": "jev-1.14",
   "timeout_ms": 20000,
   "judge_policy": "axlr-v2",
   "v2_supersede": false
@@ -23,7 +24,7 @@ Nothing changes for an installation that does not set the field. Issue [#148](ht
 - A policy turns nothing on. `tool` and `final_check` still decide whether Jev is asked at all, and the settlement still needs Jev and KMP. The setup assistant writes no policy.
 - `/axlr-info` names a policy other than legacy (`axlr-v2 decisions`, and `supersede (evaluation)` when the switch is on).
 
-To roll back, remove `judge_policy` or set it to `"legacy"`, remove `v2_supersede`, and restart the console. The key and the model do not change: `TYPESAFE_API_KEY` wins over the key the setup saved in `credentials.json`, as before.
+To roll back, remove `judge_policy` or set it to `"legacy"`, remove `v2_supersede`, and restart the console. The provider, the key and the model do not change: through OpenRouter (the default) `OPENROUTER_API_KEY` wins over the key the setup saved in `credentials.json`, and with `"provider": "typesafe"` `TYPESAFE_API_KEY` does, as before. The strict validation checks the model the adapter accepted: through OpenRouter, an answer naming `typesafe/jev-1.14` or a dated snapshot of it counts as `jev-1.14` (see [the jev section](configuration.md#jev)).
 
 ## Provenance
 
@@ -176,4 +177,4 @@ To measure coverage against the bound, point `AXLR_JEV_V2_SESSIONS` at a copy of
 AXLR_JEV_V2_SESSIONS=/copy/of/sessions go -C tui test ./adapters/storage -run JudgeV2Coverage -count=1 -v
 ```
 
-No Python runs in AXLR: the scripts above are development tools against the lab checkout. No credentials were migrated, no `-latest` model is used, and OpenRouter is not involved.
+No Python runs in AXLR: the scripts above are development tools against the lab checkout. No credentials were migrated and no `-latest` model is used. The live comparison asks TypeSafe directly, with `TYPESAFE_API_KEY` (or the saved key) and TypeSafe's default model, whatever `jev.provider` says: OpenRouter is not involved in it.

@@ -542,22 +542,33 @@ Refused: `settings jobs.max_active must be between 1 and 8`. Each job runs a mod
 
 ### jev
 
-TypeSafe Jev, an external judgement model. Absent, or with both switches off, nothing is sent to TypeSafe; nor is anything for a session whose routing has `allow_remote_providers: false` (until 30 November 2026 its final check still was). Source: [user_settings.go](../tui/adapters/storage/user_settings.go), [typesafe/client.go](../tui/adapters/typesafe/client.go).
+TypeSafe Jev, an external judgement model, reached through OpenRouter by default or at TypeSafe's own API. Absent, or with both switches off, nothing is sent to either; nor is anything for a session whose routing has `allow_remote_providers: false` (until 30 November 2026 its final check still was). Source: [user_settings.go](../tui/adapters/storage/user_settings.go), [typesafe/provider.go](../tui/adapters/typesafe/provider.go), [typesafe/client.go](../tui/adapters/typesafe/client.go).
 
 | Key | Type | Default | Limits and meaning |
 |:--|:--|:--|:--|
 | `tool` | boolean | `false` | Offer the model `axlr_judge` |
 | `final_check` | boolean | `false` | Ask Jev, once per request, whether the final answer completes it |
 | `final_threshold` | number | `0` (0.5) | From 0 up to but not including 1: the probability below which a final answer goes back to the model. `0` means the default 0.5 |
-| `model` | string | `"jev-1.13.0"` | The pinned Jev version: 1 to 64 letters, digits, `.`, `_` or `-`, and not a `-latest` alias |
+| `provider` | string | `""` (`openrouter`) | How Jev is reached: `openrouter` (`POST https://openrouter.ai/api/v1/systemone` with `OPENROUTER_API_KEY`) or `typesafe` (`POST https://api.typesafe.ai/v1/systemone` with `TYPESAFE_API_KEY`) |
+| `model` | string | `""` (`jev-1.14` through OpenRouter, `jev-1.14.0` at TypeSafe) | The pinned Jev version, sent as written: 1 to 64 letters, digits, `.`, `_` or `-`, and not a `-latest` alias. The two providers name versions differently, and AXLR does not turn one id into the other: OpenRouter serves `jev-1.14` (as `typesafe/jev-1.14`), not `jev-1.14.0` |
 | `timeout_ms` | integer | `0` (20,000) | One request's timeout; `0`, or 1,000 to 60,000 |
 | `judge_policy` | string | `""` (legacy) | How the final check and the settlement ask Jev: `legacy` or `axlr-v2` ([AXLR v2](jev-v2-integration.md)). Turns nothing on |
 | `v2_supersede` | boolean | `false` | Under `axlr-v2`, ask whether a settled memory replaces a recalled one; for evaluation only |
 
-Refused while reading: `settings jev.final_threshold must be between 0 and 1`, `settings jev.timeout_ms must be between 1000 and 60000`, `settings jev.judge_policy must be legacy or axlr-v2, not "…"`, `settings jev.v2_supersede needs jev.judge_policy axlr-v2`. `model` is checked only when a switch is on, at launch (`jev: jev.model must be a pinned version such as jev-1.13.0`). With either switch on, `TYPESAFE_API_KEY` must be set or the launch stops (`jev: TYPESAFE_API_KEY is required for Jev`), and the launch says on stderr that questions and final answers are sent to TypeSafe. See [Jev](console.md#jev-an-external-judge-off-by-default).
+Refused while reading: `settings jev.provider must be openrouter or typesafe, not "…"`, `settings jev.final_threshold must be between 0 and 1`, `settings jev.timeout_ms must be between 1000 and 60000`, `settings jev.judge_policy must be legacy or axlr-v2, not "…"`, `settings jev.v2_supersede needs jev.judge_policy axlr-v2`.
+
+Nothing else about Jev stops a launch, since several unattended consoles can share one settings file. With either switch on, a missing key or a model that cannot be asked for leaves Jev off for the launch and says why on stderr: `Jev is off: no API key for Jev: OPENROUTER_API_KEY is not set (set it, or set jev.provider to "typesafe" to use TYPESAFE_API_KEY)`, or `Jev is off: jev.model must be a pinned version such as jev-1.14`. (Until 30 November 2026 Jev reached TypeSafe only, and a missing `TYPESAFE_API_KEY` or a bad `model` stopped the launch.) With Jev on, the launch says on stderr where the questions and final answers go and with which key: `Jev enabled (jev-1.14, OPENROUTER_API_KEY): questions and final answers are sent to TypeSafe through OpenRouter`. Through OpenRouter, Jev takes the key the models take: `OPENROUTER_API_KEY`, else the one in [`credentials.json`](#credentialsjson). A model the provider does not serve fails each judgement with the provider's status and reason (`OpenRouter HTTP <status>: <its message>`); a refused key or no credits (HTTP 401, 402 or 403) stops Jev for the rest of the launch and says so once.
+
+Each answer must name the model asked. At TypeSafe the answer's `model` equals `model`. Through OpenRouter it may also be `typesafe/` followed by `model`, or that and `-` and an eight-digit date of the snapshot that served (`typesafe/jev-1.13-20260917` for `jev-1.13`); any other answer fails the judgement. See [Jev](console.md#jev-an-external-judge-off-by-default).
+
+A file written before `provider` existed, such as `{"model": "jev-1.13.0"}`, still loads, and now asks OpenRouter for `jev-1.13.0`. Add `"provider": "typesafe"` to keep asking TypeSafe with that id, or set `"model": "jev-1.14"` to use OpenRouter's.
 
 ```json
-"jev": {"tool": true, "final_check": true, "final_threshold": 0.5, "model": "jev-1.13.0", "timeout_ms": 20000}
+"jev": {"tool": true, "final_check": true, "final_threshold": 0.5, "provider": "openrouter", "model": "jev-1.14", "timeout_ms": 20000}
+```
+
+```json
+"jev": {"tool": true, "final_check": true, "final_threshold": 0.5, "provider": "typesafe", "model": "jev-1.14.0", "timeout_ms": 20000}
 ```
 
 ### Diagnostics
@@ -588,9 +599,9 @@ Command-line flags and environment variables win over `settings.json` for one la
 
 | Variable | Effect |
 |:--|:--|
-| `OPENROUTER_API_KEY` | The OpenRouter key. Wins over [`credentials.json`](#credentialsjson). Never passed to plugins or local commands; redacted from diagnostics |
+| `OPENROUTER_API_KEY` | The OpenRouter key, for models and for Jev under `jev.provider` `openrouter` (the default). Wins over [`credentials.json`](#credentialsjson). Never passed to plugins or local commands; redacted from diagnostics |
 | each `local_models[].api_key_env` | A local server's key; treated like `OPENROUTER_API_KEY` |
-| `TYPESAFE_API_KEY` | Jev's key, required when `jev` is on. Redacted, but still available to plugins: KMP reads it for its own Jev features |
+| `TYPESAFE_API_KEY` | Jev's key under `jev.provider` `typesafe`; without it that Jev stays off. Redacted when Jev uses it, but still available to plugins: KMP reads it for its own Jev features |
 | `AXLR_LANG` | Interface language; between `--lang` and `language` |
 | `NO_COLOR` (non-empty), `TERM=dumb` | Monochrome output; `TERM=dumb` also leaves the terminal title alone. No settings equivalent |
 | `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_DATA_HOME`, `XDG_RUNTIME_DIR`, `HOME` | [Where the files live](#where-the-files-live) |
@@ -609,9 +620,10 @@ Local commands (`local_exec`, checks, forged tools) receive only an absolute `PA
 
 | Key | Type | Meaning |
 |:--|:--|:--|
-| `openrouter_api_key` | string | The key: non-empty, at most 512 bytes, no spaces or control characters anywhere |
+| `openrouter_api_key` | string | The key: non-empty, at most 512 bytes, no spaces or control characters anywhere. Models and, under `jev.provider` `openrouter`, Jev use it |
+| `typesafe_api_key` | string | Jev's key under `jev.provider` `typesafe`, the setup assistant's answer when no OpenRouter key exists; same format |
 
-- **Precedence.** When `OPENROUTER_API_KEY` is set and non-empty, the file is not read at all. Otherwise its key is used as if the variable held it.
+- **Precedence.** When `OPENROUTER_API_KEY` is set and non-empty, the file's OpenRouter key is not used. Otherwise its key is used as if the variable held it. `TYPESAFE_API_KEY` wins over `typesafe_api_key` the same way.
 - **Privacy.** A regular file, not a link, with no permission bits for group or others (`0600` or `0400`). Otherwise the launch stops: `<path> holds a key and must be a regular file readable only by you; run chmod 600 <path>`. The key is redacted from the app log and diagnostics like the variable, and it is never given to plugins, local commands or the model: plugins receive only their explicit environment, and this key is not an environment variable.
 - **Format.** At most 16 KiB (`credentials.json exceeds 16 KiB`); one JSON object with no other key and nothing after it (`invalid credentials.json JSON`); a malformed key gives `credentials.json has an invalid openrouter_api_key`. A missing file means no saved key.
 - **Writes.** Only the setup assistant writes it: atomically, through a `.axlr-credentials-*` temporary file of mode `0600`, synced and renamed, the directory created `0700`. Delete the file, or the key in it, to forget the key; exporting `OPENROUTER_API_KEY` overrides it without deleting it.
@@ -864,7 +876,7 @@ Every key with a value. The file passes validation as written; to launch with it
     "install": false
   },
   "jobs": {"max_active": 2},
-  "jev": {"tool": false, "final_check": false, "final_threshold": 0.5, "model": "jev-1.13.0", "timeout_ms": 20000},
+  "jev": {"tool": false, "final_check": false, "final_threshold": 0.5, "provider": "openrouter", "model": "jev-1.14", "timeout_ms": 20000},
   "trace_retention_days": 30,
   "trace_payloads": false
 }
@@ -879,4 +891,4 @@ Notes on the example:
 - **models.** GLM is routed by throughput, away from OpenInference and from any endpoint charging more than $1 per million output tokens, with low reasoning effort hidden from the reply and completions capped at 8,192 tokens. Haiku is restricted to endpoints that neither collect data nor retain it, with a 2,048-token reasoning budget (a budget, so no `effort`).
 - **Safety and engines.** Commands are confined where bubblewrap works, with Go's caches writable and the network kept. Forged tools are on. Consoles share one KMP and one MADE process.
 - **Ceremonies.** Compact profile for small windows (with the 131,072 cap, remote sessions stay standard), plans decomposed by the session's model and approved by you, repairs of AXLR itself in `/home/you/repairs` with every default spelled out, two jobs at once.
-- **Jev and diagnostics.** Jev is off, so `TYPESAFE_API_KEY` is not needed; its other values are the defaults. Traces older than 30 days are pruned and request bodies are not captured.
+- **Jev and diagnostics.** Jev is off, so it sends nothing; its other values are the defaults, OpenRouter with `jev-1.14`. Traces older than 30 days are pruned and request bodies are not captured.

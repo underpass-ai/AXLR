@@ -27,12 +27,14 @@ var (
 	emblemLightSVG string
 )
 
-// JevInfo is how TypeSafe Jev is connected: its pinned model and the
-// methods on, the axlr_judge tool and the final check with its threshold.
-// The zero value is Jev off. Policy names the automatic decisions' policy
-// when it is not legacy; Supersede is axlr-v2's supersede switch.
+// JevInfo is how TypeSafe Jev is connected: its pinned model, the provider
+// that reaches it (OpenRouter or TypeSafe) and the methods on, the
+// axlr_judge tool and the final check with its threshold. The zero value is
+// Jev off. Policy names the automatic decisions' policy when it is not
+// legacy; Supersede is axlr-v2's supersede switch.
 type JevInfo struct {
 	Model      string
+	Provider   string
 	Tool       bool
 	FinalCheck bool
 	Threshold  float64
@@ -298,7 +300,11 @@ func (m AppModel) axlrInfoJev() string {
 			methods = append(methods, theme.T("axlrInfo.jevSupersede"))
 		}
 	}
-	return theme.Tf("axlrInfo.jev", jev.Model, strings.Join(methods, " + "))
+	model := jev.Model
+	if jev.Provider != "" {
+		model = theme.Tf("axlrInfo.jevVia", jev.Model, jev.Provider)
+	}
+	return theme.Tf("axlrInfo.jev", model, strings.Join(methods, " + "))
 }
 
 func axlrTyped(text string, pos float64) string {
