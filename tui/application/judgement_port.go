@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	root "github.com/underpass-ai/AXLR/domain"
+	"github.com/underpass-ai/AXLR/tui/domain"
 )
 
 // JudgementPort asks an external judgement model (TypeSafe Jev) one typed
@@ -83,11 +84,19 @@ type Judge struct {
 	Decisions  JudgeDecisions
 }
 
-func (j *Judge) offersTool() bool  { return j != nil && j.Port != nil && j.Tool }
-func (j *Judge) checksFinal() bool { return j != nil && j.Port != nil && j.FinalCheck }
+// Jev answers at TypeSafe, off this machine: a session whose routing
+// keeps its requests on the host is neither offered axlr_judge nor
+// checked nor settled by Jev (Session.KeepsRequestsOnHost).
+func (j *Judge) offersTool(s domain.Session) bool {
+	return j != nil && j.Port != nil && j.Tool && !s.KeepsRequestsOnHost()
+}
 
-func (j *Judge) toolPort() JudgementPort {
-	if !j.offersTool() {
+func (j *Judge) checksFinal(s domain.Session) bool {
+	return j != nil && j.Port != nil && j.FinalCheck && !s.KeepsRequestsOnHost()
+}
+
+func (j *Judge) toolPort(s domain.Session) JudgementPort {
+	if !j.offersTool(s) {
 		return nil
 	}
 	return j.Port

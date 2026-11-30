@@ -118,23 +118,33 @@ var wrapperValues = map[string]map[string]bool{
 // unwrapPrivilege strips sudo, doas and env prefixes.
 func unwrapPrivilege(program string, args []string) (string, []string) {
 	for {
-		base := filepath.Base(program)
-		values, wrapper := wrapperValues[base]
-		if !wrapper || len(args) == 0 {
+		next, rest, wrapped := unwrapOnce(program, args)
+		if !wrapped {
 			return program, args
 		}
-		i := 0
-		for i < len(args) && (strings.HasPrefix(args[i], "-") || (base == "env" && strings.Contains(args[i], "="))) {
-			if values[args[i]] {
-				i++ // the option's value
-			}
-			i++
-		}
-		if i >= len(args) {
-			return program, args
-		}
-		program, args = args[i], args[i+1:]
+		program, args = next, rest
 	}
+}
+
+// unwrapOnce is the program one wrapper runs and its arguments; wrapped
+// is false when program is no wrapper or runs nothing.
+func unwrapOnce(program string, args []string) (string, []string, bool) {
+	base := filepath.Base(program)
+	values, wrapper := wrapperValues[base]
+	if !wrapper || len(args) == 0 {
+		return program, args, false
+	}
+	i := 0
+	for i < len(args) && (strings.HasPrefix(args[i], "-") || (base == "env" && strings.Contains(args[i], "="))) {
+		if values[args[i]] {
+			i++ // the option's value
+		}
+		i++
+	}
+	if i >= len(args) {
+		return program, args, false
+	}
+	return args[i], args[i+1:], true
 }
 
 // shellScript is the -c string of a shell call, "" when it runs a file.

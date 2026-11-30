@@ -350,7 +350,7 @@ Serving is outside AXLR. A server must return native `tool_calls`: run llama.cpp
 
 ## Jev, an external judge (off by default)
 
-[TypeSafe Jev](https://docs.typesafe.ai/api.md) is a judgement model: given a state and a typed question, it returns the probability of yes, or a choice among options with a probability for each and its confidence. It neither generates text nor acts. The `jev` section lets a model, a small local one in particular, lean on it:
+[TypeSafe Jev](https://docs.typesafe.ai/api.md) is a judgement model: given a state and a typed question, it returns the probability of yes, or a choice among options with a probability for each and its confidence. It neither generates text nor acts. Jev answers at TypeSafe, off this machine, so a session whose routing allows no remote provider is never judged by it: no `axlr_judge`, final check or settlement, and the run says so on stderr (until 30 November 2026 the final check still sent the turn to TypeSafe). The `jev` section lets a model, a small local one in particular, lean on it:
 
 ```json
 "jev": {

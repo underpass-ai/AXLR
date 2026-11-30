@@ -94,8 +94,9 @@ func cloneRules(rules []PolicyRule) []PolicyRule {
 func (p ExecutionPolicy) Judge(tool AvailableTool, arguments axlr.JSONValue) (PolicyVerdict, string) {
 	names, values := PolicyNames(tool), policyArguments(arguments)
 	label := string(tool.Definition.Name)
+	spellings := policySpellings(tool, arguments)
 	for _, rule := range p.deny {
-		if rule.matches(names, values) {
+		if rule.denies(names, spellings) {
 			return PolicyForbid, label + " is denied by the execution's policy (rule " + rule.Name + ")"
 		}
 	}

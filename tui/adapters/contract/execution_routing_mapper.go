@@ -3,7 +3,6 @@ package contract
 import (
 	"encoding/json"
 	"errors"
-	"io"
 
 	root "github.com/underpass-ai/AXLR/domain"
 	"github.com/underpass-ai/AXLR/tui/domain"
@@ -20,16 +19,16 @@ func ParseExecutionRouting(raw []byte) (domain.ExecutionRouting, error) {
 	var wrapped struct {
 		Routing json.RawMessage `json:"routing"`
 	}
-	if decoder := strictDecoder(raw); decoder.Decode(&wrapped) == nil && wrapped.Routing != nil {
+	if decodeExact(raw, &wrapped) == nil && wrapped.Routing != nil {
 		raw = wrapped.Routing
 	}
 	var wire dto.ExecutionRouting
-	decoder := strictDecoder(raw)
-	if err := decoder.Decode(&wire); err != nil {
-		return domain.ExecutionRouting{}, errors.New("the routing must be the contract's object: candidates, objective, allow_remote_providers, max_context_tokens and max_request_usd, with no other field")
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
+	err := decodeExact(raw, &wire)
+	if errors.Is(err, errTrailing) {
 		return domain.ExecutionRouting{}, errors.New("trailing data after the routing")
+	}
+	if err != nil {
+		return domain.ExecutionRouting{}, contractError("the routing must be the contract's object: candidates, objective, allow_remote_providers, max_context_tokens and max_request_usd, with no other field", err)
 	}
 	return DomainExecutionRouting(wire)
 }

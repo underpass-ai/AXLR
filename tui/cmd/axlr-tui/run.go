@@ -1039,6 +1039,11 @@ func run(ctx context.Context, args []string, getenv func(string) string, launch 
 		}
 		if routing, routed := session.Routing(); routed {
 			fmt.Fprintln(stderr, "axlr-tui:", execRoutingLine(routing))
+			if judge != nil && session.KeepsRequestsOnHost() {
+				// Jev answers at TypeSafe: a routing that keeps every
+				// request on this machine keeps the turn from it too.
+				fmt.Fprintln(stderr, "axlr-tui: Jev is off for this execution: its routing allows no remote provider")
+			}
 		}
 		if sandbox, confined := session.Sandbox(); confined {
 			// A sandbox this host cannot give ends the run here, before

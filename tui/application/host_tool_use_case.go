@@ -130,6 +130,10 @@ func (u HostToolUseCase) Execute(ctx context.Context, session domain.Session, id
 	case domain.HostOperationLogs:
 		result, err = hostLogs(ctx, u.Logs, arguments)
 	case domain.HostOperationJudge:
+		if session.KeepsRequestsOnHost() {
+			err = errors.New("Jev is off for this execution: its routing allows no remote provider, and Jev answers at TypeSafe")
+			break
+		}
 		if u.Judge == nil {
 			err = errors.New("Jev is not enabled in this console")
 			break

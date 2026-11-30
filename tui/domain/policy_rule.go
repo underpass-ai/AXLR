@@ -109,6 +109,21 @@ func (r PolicyRule) matches(names []string, arguments map[string]string) bool {
 	return true
 }
 
+// denies reports a deny rule that names the tool and whose argument
+// patterns match one spelling of each named argument (policySpellings).
+func (r PolicyRule) denies(names []string, arguments map[string]policySpelling) bool {
+	if !r.matchesName(names) {
+		return false
+	}
+	for key, pattern := range r.Arguments {
+		value, present := arguments[key]
+		if !present || !value.deniedBy(pattern) {
+			return false
+		}
+	}
+	return true
+}
+
 // byName reports a rule without argument patterns: one that forbids or
 // allows the tool as a whole.
 func (r PolicyRule) byName() bool { return len(r.Arguments) == 0 }

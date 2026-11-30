@@ -3,7 +3,6 @@ package contract
 import (
 	"encoding/json"
 	"errors"
-	"io"
 
 	"github.com/underpass-ai/AXLR/tui/domain"
 	"github.com/underpass-ai/AXLR/tui/dto"
@@ -19,16 +18,16 @@ func ParseExecutionCorrelation(raw []byte) (domain.ExecutionCorrelation, error) 
 	var wrapped struct {
 		Correlation json.RawMessage `json:"correlation"`
 	}
-	if decoder := strictDecoder(raw); decoder.Decode(&wrapped) == nil && wrapped.Correlation != nil {
+	if decodeExact(raw, &wrapped) == nil && wrapped.Correlation != nil {
 		raw = wrapped.Correlation
 	}
 	var wire dto.ExecutionCorrelation
-	decoder := strictDecoder(raw)
-	if err := decoder.Decode(&wire); err != nil {
-		return domain.ExecutionCorrelation{}, errors.New("the correlation must be the contract's object: bot_id, task_id, execution_id and trace_id, with no other field")
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
+	err := decodeExact(raw, &wire)
+	if errors.Is(err, errTrailing) {
 		return domain.ExecutionCorrelation{}, errors.New("trailing data after the correlation")
+	}
+	if err != nil {
+		return domain.ExecutionCorrelation{}, contractError("the correlation must be the contract's object: bot_id, task_id, execution_id and trace_id, with no other field", err)
 	}
 	return DomainExecutionCorrelation(wire)
 }

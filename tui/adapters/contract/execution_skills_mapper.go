@@ -3,7 +3,6 @@ package contract
 import (
 	"encoding/json"
 	"errors"
-	"io"
 
 	"github.com/underpass-ai/AXLR/tui/domain"
 	"github.com/underpass-ai/AXLR/tui/dto"
@@ -25,16 +24,16 @@ func ParseExecutionSkills(raw []byte) ([]dto.ExecutionSkillPin, error) {
 	var wrapped struct {
 		Skills json.RawMessage `json:"skills"`
 	}
-	if decoder := strictDecoder(raw); decoder.Decode(&wrapped) == nil && wrapped.Skills != nil {
+	if decodeExact(raw, &wrapped) == nil && wrapped.Skills != nil {
 		raw = wrapped.Skills
 	}
 	var wire []dto.ExecutionSkillPin
-	decoder := strictDecoder(raw)
-	if err := decoder.Decode(&wire); err != nil || wire == nil {
-		return nil, errors.New("the skills must be the contract's list of pins: name, version and catalog, with no other field")
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
+	err := decodeExact(raw, &wire)
+	if errors.Is(err, errTrailing) {
 		return nil, errors.New("trailing data after the skills")
+	}
+	if err != nil || wire == nil {
+		return nil, contractError("the skills must be the contract's list of pins: name, version and catalog, with no other field", err)
 	}
 	return CheckSkillRequests(wire)
 }

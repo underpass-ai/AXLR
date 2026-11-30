@@ -56,16 +56,17 @@ const (
 // settleKinds are the kinds Jev chooses among, with what each means.
 var settleKinds = []string{"decision", "constraint", "success_path", "error_path", "observation", "preference", "feedback"}
 
-// settles reports whether Jev settles turns in this console.
-func (c *SessionCeremony) settles() bool {
-	return c != nil && c.Judge != nil && c.Journal != nil
+// settles reports whether Jev settles the session's turns: in this
+// console, unless its routing keeps every request on the host.
+func (c *SessionCeremony) settles(s domain.Session) bool {
+	return c != nil && c.Judge != nil && c.Journal != nil && !s.KeepsRequestsOnHost()
 }
 
 // settle asks Jev what the turn settled and records it. It runs after the
 // turn's record, only for a turn with results and no memory write of the
 // model's, under one timeout, and never fails the turn.
 func (c *SessionCeremony) settle(ctx context.Context, s domain.Session, instance domain.SessionInstance, record TurnRecord, stepRef string) {
-	if !c.settles() || !record.HasResults() || len(record.Memories) > 0 || strings.TrimSpace(record.Answer) == "" {
+	if !c.settles(s) || !record.HasResults() || len(record.Memories) > 0 || strings.TrimSpace(record.Answer) == "" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, settleTimeout)

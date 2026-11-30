@@ -1,13 +1,17 @@
 package service
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
 	"mime"
 	"net/http"
+	"reflect"
 	"regexp"
 	"strings"
+
+	"github.com/underpass-ai/AXLR/tui/adapters/contract"
 )
 
 var keyPattern = regexp.MustCompile(`^[A-Za-z0-9._~-]{16,128}$`)
@@ -29,15 +33,29 @@ func readJSON(w http.ResponseWriter, r *http.Request, target any) bool {
 		return false
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
-	d := json.NewDecoder(r.Body)
-	d.DisallowUnknownFields()
-	if err := d.Decode(target); err != nil {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
 		var max *http.MaxBytesError
 		if errors.As(err, &max) {
 			writeError(w, requestID(r), http.StatusRequestEntityTooLarge, "body_too_large", "request body exceeds 4 MiB")
 		} else {
 			writeError(w, requestID(r), http.StatusBadRequest, "invalid_json", "invalid JSON request")
 		}
+		return false
+	}
+	// A request's fields are spelled as the contract's: encoding/json
+	// would take "Policy" for "policy", the last of two (until 30
+	// November 2026, issue #264).
+	if structTarget(target) {
+		if err := contract.ExactFields(body, target); err != nil {
+			writeError(w, requestID(r), http.StatusBadRequest, "invalid_json", "invalid JSON request: "+err.Error())
+			return false
+		}
+	}
+	d := json.NewDecoder(bytes.NewReader(body))
+	d.DisallowUnknownFields()
+	if err := d.Decode(target); err != nil {
+		writeError(w, requestID(r), http.StatusBadRequest, "invalid_json", "invalid JSON request")
 		return false
 	}
 	if err := d.Decode(new(any)); err != io.EOF {
@@ -62,4 +80,11 @@ func requireKey(w http.ResponseWriter, r *http.Request) (string, bool) {
 		return "", false
 	}
 	return key, true
+}
+
+// structTarget reports a target that decodes into a struct, whose fields
+// readJSON holds to their exact names.
+func structTarget(target any) bool {
+	typ := reflect.TypeOf(target)
+	return typ != nil && typ.Kind() == reflect.Pointer && typ.Elem().Kind() == reflect.Struct
 }

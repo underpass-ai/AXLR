@@ -188,7 +188,7 @@ func (u ContinueTurnUseCase) Execute(ctx context.Context, session *domain.Sessio
 	}
 	contextCtx, contextSpan := StartDiagnosticSpan(ctx, u.Diagnostics, DiagnosticActionContext, DiagnosticEvent{Messages: len(session.Messages()), Tools: len(session.ToolSnapshot())})
 	hostTools := HostTools()
-	if u.Judge.offersTool() {
+	if u.Judge.offersTool(*session) {
 		hostTools = append(hostTools, JudgeTool())
 	}
 	if u.offersRemember(*session) {
@@ -273,7 +273,7 @@ func (u ContinueTurnUseCase) Execute(ctx context.Context, session *domain.Sessio
 		}
 		guidance.Content = root.Text(string(guidance.Content) + pluginText)
 	}
-	if !u.Judge.offersTool() {
+	if !u.Judge.offersTool(*session) {
 		// A session that once had Jev keeps axlr_judge in its snapshot; it is
 		// absent from the request while Jev is off.
 		tools = withoutTool(tools, HostJudgeName)
