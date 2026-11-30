@@ -47,7 +47,7 @@ func leakNote(s domain.Session) string {
 // never stalled.
 func StalledReason(s domain.Session) string {
 	run, live := s.Ceremony()
-	if !live || run.AwaitingPerson() || !run.Reminded || s.Status() != domain.StatusComplete {
+	if !live || run.AwaitingPerson() || run.WaitsOutside() || !run.Reminded || s.Status() != domain.StatusComplete {
 		return ""
 	}
 	reason := fmt.Sprintf("the model ended its turn twice with step %s open and did not hand it back", run.Step)
@@ -149,7 +149,7 @@ func (u StartTurnUseCase) StopCeremony(ctx context.Context, session *domain.Sess
 // session restored after the console stopped, or one the person paused.
 func OpenStepIdle(s domain.Session) (domain.CeremonyRun, bool) {
 	run, live := s.Ceremony()
-	if !live || run.AwaitingPerson() {
+	if !live || run.AwaitingPerson() || run.WaitsOutside() {
 		return domain.CeremonyRun{}, false
 	}
 	switch s.Status() {

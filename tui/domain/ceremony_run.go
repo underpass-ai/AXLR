@@ -110,6 +110,13 @@ func (r CeremonyRun) AwaitingPerson() bool {
 	return r.Incident != nil && r.Incident.Awaiting != "" || r.Repair != nil && r.Repair.Awaiting != "" || r.Plan != nil && r.Plan.Awaiting != ""
 }
 
+// WaitsOutside is true while a /ceremony run waits in a state the console
+// does not drive: no step is open, so none is reminded or cancelled as
+// stalled (until 30 November 2026 the last handed-back step was taken as
+// open, its hand-back failed for its blank fence and the console cancelled
+// the ceremony, issue #276).
+func (r CeremonyRun) WaitsOutside() bool { return r.Generic != nil && r.Generic.Waiting != "" }
+
 // Awaiting values: the console waits for the person, not the model.
 const AwaitingApproval = "approval"
 
@@ -146,7 +153,7 @@ func (r CeremonyRun) clone() CeremonyRun {
 		r.Plan = &plan
 	}
 	if r.Generic != nil {
-		generic := GenericRun{Prompts: make(map[string]string, len(r.Generic.Prompts)), Terminal: append([]string(nil), r.Generic.Terminal...)}
+		generic := GenericRun{Prompts: make(map[string]string, len(r.Generic.Prompts)), Terminal: append([]string(nil), r.Generic.Terminal...), Waiting: r.Generic.Waiting}
 		for step, prompt := range r.Generic.Prompts {
 			generic.Prompts[step] = prompt
 		}

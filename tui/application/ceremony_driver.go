@@ -342,6 +342,11 @@ func ceremonyStanding(run domain.CeremonyRun) string {
 // recall, and on every later prompt while it runs, so a cut of the history
 // never leaves the model without its current step.
 func CurrentStepNote(run domain.CeremonyRun, recall bool) string {
+	if run.WaitsOutside() {
+		// No step is open: the ceremony waits for the person or the
+		// orchestrator, and the model only continues it when told.
+		return fmt.Sprintf("[AXLR] Ceremony %s waits in state %s for something outside this console (a guard, a server-owned step); step %s is handed back. When the user says it was decided, call axlr_step_done with {} to continue.", run.Definition, run.Generic.Waiting, run.Step)
+	}
 	text := fmt.Sprintf("[AXLR] Ceremony %s, current step: %s%s. %s", run.Definition, run.Step, stepAttempt(run), baseInstruction(run))
 	text += stepCheck(run) + incidentInstruction(run) + repairInstruction(run) + planInstruction(run)
 	if recall {
