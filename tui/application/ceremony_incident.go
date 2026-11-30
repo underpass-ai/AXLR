@@ -287,7 +287,7 @@ func (d *CeremonyDriver) reviewDraft(ctx context.Context, s domain.Session, run 
 // error when the context was cancelled.
 func (d *CeremonyDriver) askReviewer(ctx context.Context, s domain.Session, run *domain.CeremonyRun, draft []byte) (ReviewVerdict, *StepResult, error) {
 	i := run.Incident
-	verdict, err := d.Reviewer.Review(ctx, ReviewRequest{SessionModel: string(s.Export().Model), Rubric: incidentReviewRubric, Draft: string(draft), ReturnReason: i.ReturnReason})
+	verdict, err := d.Reviewer.Review(ctx, ReviewRequest{SessionModel: string(s.Export().Model), Rubric: incidentReviewRubric, Draft: string(draft), ReturnReason: i.ReturnReason, Stream: sessionStreamOf(ctx)})
 	if ctx.Err() != nil {
 		return ReviewVerdict{}, nil, ctx.Err()
 	}

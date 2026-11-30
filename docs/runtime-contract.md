@@ -87,7 +87,7 @@ A program bounds what an execution may spend, and AXLR enforces it outside the m
 | Limit | What it counts | Where it is checked |
 |---|---|---|
 | `seconds` | The time since the execution began: when `--budget` was read, or `CreateSession` | A deadline on the turn's context: the model request or tool call in flight is cancelled at it |
-| `requests` | The model requests the execution made, failed and cancelled ones included | Before each model request |
+| `requests` | The model requests the execution made, failed and cancelled ones included, the incident ceremony's fresh-context reviewer's too (until 30 November 2026 those were neither counted, itemized in the receipt nor routed) | Before each model request |
 | `tool_calls` | The tool calls the execution ran: the ones approved, by a person or automatically. A call refused by the policy, the mode, the turn's call limit or a denial counts not | Before each call that would run |
 | `usd` | The cost the execution's requests reported, summed; a request that reported none is not counted (`unmetered_requests` in the result's usage) | Before each model request |
 
@@ -321,7 +321,7 @@ The result lists every artifact of the sessions the execution spanned, in delive
 |---|---|---|
 | `completed` | The turn ended in an answer | 0 |
 | `needs_decision` | A call waits for a decision the run was not allowed to take; the session keeps it | 3 |
-| `interrupted` | The turn stopped before its end (cancelled, the process died, a rate limit, a provider failure, or no candidate of the routing could take the request); the session can be resumed | 1 |
+| `interrupted` | The turn stopped before its end (cancelled, the process died, a rate limit, a provider failure, no candidate of the routing could take the request, or an approved plan was left to the console's background, which ends with the run); the session can be resumed | 1 |
 | `failed` | The loop returned an error, the provider refused the request in a way a resume repeats (the key, HTTP 401; the credits, 402; the request itself, such as an unknown model, 400), or the model kept repeating a failure (`tool loop: …`); the session is kept. Until 30 November 2026 a provider refusal ended `interrupted`. The session keeps the refusal, so `GetSession`'s `result` says `failed` too, until the next turn begins | 1 |
 | `budget_exceeded` | A limit of the execution's budget ended it before the next request or call; the session can be resumed, its pending state intact | 1 |
 

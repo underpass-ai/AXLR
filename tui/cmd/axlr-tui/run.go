@@ -1066,6 +1066,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, launch 
 		if *steerFlag != "" {
 			steer = newExecSteerFile(*steerFlag)
 		}
+		if planRunner != nil {
+			ctx = withBackgroundWork(ctx, planRunner)
+		}
 		if *decideFlag != "" {
 			final, code = execDecision(ctx, resolve, start, agent, store, *session, *callFlag, execDecided, steer, *jsonFlag, execOutput, stderr)
 		} else {
