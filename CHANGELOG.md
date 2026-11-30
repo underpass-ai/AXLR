@@ -2,6 +2,33 @@
 
 Every release of AXLR, newest first. Tags follow [semantic versioning](https://semver.org/) at 0.x: a minor version may change behaviour, and each such change is listed under **Changed (breaking)** with what to do. The [deprecation policy](docs/product.md#deprecation-policy) says how much notice a change gets. GitHub writes each release's notes from its merged pull requests; this file is the curated record.
 
+## 0.20.16 — 2026-11-30
+
+### Security
+- Execution policy deny rules read every spelling of a path or program: `./src`, `a/./b`, `a//b`, `/usr/bin/git`, `git` behind `env` or `sudo` (#263, #285, #286).
+- Execution files (`--policy`, `--budget`, `--routing`, `--sandbox`, `--skills`, `--correlation`) take the contract's exact field names, once, without `null` (#264).
+- With `allow_remote_providers: false` nothing leaves the host: Jev is not asked, and a ceremony that asks for its own model is routed to a local model or refused (#265, #287).
+- `/incident`'s fresh-context reviewer goes through the session: its requests follow the budget and the routing and are counted in the receipt and usage (#291).
+- A shell script given on stdin is judged like a `-c` string, and `profile: none` is no private `/tmp` (#275, part of #273).
+
+### Fixed
+- `/ceremony` waits for a human guard without cancelling it, and resumes once it is approved (#276).
+- The session's turn record is written at the turn's end, not at the first approval pause (#261).
+- `/undo` can close the memory Jev settled for the turn (#262).
+- `--exec --json` writes a `tool.requested` line for every call (#266).
+- Lasting provider failures (400, 401, 402) end `failed`, in `--exec` and in `GetSession` (#267, #288).
+- Memories written with `axlr_remember` carry the `--correlation` labels (#268).
+- Jev's final check runs once per request (#272).
+- `/memory save` works from a pinned store; `/memory compare` reads every page of `kmp_relate` (#269, #270).
+- The header and `/memory save` count KMP memory writes, not memories (#277, #279).
+- A MADE entry with an explicit non-work trusted host names no grant and says how to fix it (#278, #289).
+- "1 step" / "1 paso" (#271).
+- An `--exec` or `--decide` that leaves an approved plan running in the background ends `interrupted`, not `completed`; a cut plan returns its running task to pending (#292).
+
+### Engines
+- KMP v1.0.1: a compound question answers its leading clause as partial instead of unknown (kmp#955, #295).
+- MADE v0.12.1 (#294).
+
 ## 0.20.15 — 2026-11-21
 
 ### Changed
