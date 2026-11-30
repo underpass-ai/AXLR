@@ -85,6 +85,15 @@ func DestructiveReason(workspace Workspace, program string, args []string, cwd s
 // own (privateTmp: the exec sandbox, or an execution's), where deleting a
 // plain path under /tmp removes nothing outside the command.
 func DestructiveReasonIn(workspace Workspace, privateTmp bool, program string, args []string, cwd string, enabled []string) string {
+	return DestructiveReasonOf(workspace, privateTmp, program, args, "", cwd, enabled)
+}
+
+// DestructiveReasonOf is DestructiveReasonIn for a command with its stdin:
+// a shell that reads its script from stdin (no script file, or -s) is
+// judged on that script as on a -c string. Until 30 November 2026 the
+// stdin was not read, and {"program":"bash","stdin":"rm -rf ~/x"} ran
+// without a card under autonomy (issue #273).
+func DestructiveReasonOf(workspace Workspace, privateTmp bool, program string, args []string, stdin, cwd string, enabled []string) string {
 	rules := map[string]bool{}
 	if enabled == nil {
 		enabled = DestructiveRules()
@@ -95,7 +104,11 @@ func DestructiveReasonIn(workspace Workspace, privateTmp bool, program string, a
 	program, args = unwrapPrivilege(program, args)
 	base := filepath.Base(program)
 	if shells[base] {
-		if script := shellScript(args); script != "" {
+		script := shellScript(args)
+		if script == "" && stdin != "" && readsScriptFromStdin(args) {
+			script = stdin
+		}
+		if script != "" {
 			return destructiveScript(workspace, script, cwd, rules, privateTmp)
 		}
 	}
@@ -157,6 +170,30 @@ func shellScript(args []string) string {
 		}
 	}
 	return ""
+}
+
+// readsScriptFromStdin reports a shell call that takes its script from
+// stdin: -s among its flags, or no operand but "-" (an operand is the
+// script file, and its stdin only the script's data). -o and +o take the
+// next word as their value.
+func readsScriptFromStdin(args []string) bool {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "-" || arg == "--":
+			continue
+		case arg == "-o" || arg == "+o" || arg == "-O" || arg == "+O" || arg == "--rcfile" || arg == "--init-file":
+			i++
+		case len(arg) > 1 && (arg[0] == '-' || arg[0] == '+') && arg[1] != '-':
+			if strings.ContainsRune(arg[1:], 's') {
+				return true
+			}
+		case strings.HasPrefix(arg, "--"):
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // commandFlag reports a cluster of short shell flags that holds -c.

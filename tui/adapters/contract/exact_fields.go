@@ -39,8 +39,13 @@ func ExactFields(raw []byte, target any) error {
 		}
 		return errors.New("expected a JSON object")
 	}
-	return exactValue(decoder, elem, "")
+	return exactValue(decoder, elem, "", 0)
 }
+
+// maxExactDepth bounds how deep ExactFields reads: a body of a million
+// brackets is refused, not walked. Contract objects nest a few levels;
+// a thousand leaves room for any tool's arguments.
+const maxExactDepth = 1000
 
 var (
 	rawMessageType  = reflect.TypeOf(json.RawMessage(nil))
@@ -53,7 +58,7 @@ func firstToken(raw []byte) (json.Token, error) {
 }
 
 // exactValue reads one value of the decoder, held to typ.
-func exactValue(decoder *json.Decoder, typ reflect.Type, at string) error {
+func exactValue(decoder *json.Decoder, typ reflect.Type, at string, depth int) error {
 	for typ != nil && typ.Kind() == reflect.Pointer {
 		typ = typ.Elem()
 	}
@@ -66,6 +71,9 @@ func exactValue(decoder *json.Decoder, typ reflect.Type, at string) error {
 	if !isDelim {
 		return nil
 	}
+	if depth >= maxExactDepth {
+		return errors.New("JSON nested too deep")
+	}
 	switch delim {
 	case '[':
 		var elem reflect.Type
@@ -73,7 +81,7 @@ func exactValue(decoder *json.Decoder, typ reflect.Type, at string) error {
 			elem = typ.Elem()
 		}
 		for i := 0; decoder.More(); i++ {
-			if err := exactValue(decoder, elem, fmt.Sprintf("%s[%d]", at, i)); err != nil {
+			if err := exactValue(decoder, elem, fmt.Sprintf("%s[%d]", at, i), depth+1); err != nil {
 				return err
 			}
 		}
@@ -110,7 +118,7 @@ func exactValue(decoder *json.Decoder, typ reflect.Type, at string) error {
 				}
 				next = field
 			}
-			if err := exactValue(decoder, next, name); err != nil {
+			if err := exactValue(decoder, next, name, depth+1); err != nil {
 				return err
 			}
 		}

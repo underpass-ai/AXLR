@@ -85,3 +85,21 @@ func TestExecutionFilesTakeTheContractsSpelling(t *testing.T) {
 		t.Fatalf("an argument's name is the tool's own, any case: %v", err)
 	}
 }
+
+// A body nested past maxExactDepth is refused before it is walked, closed
+// or not.
+func TestExactFieldsBoundsTheNesting(t *testing.T) {
+	var target struct {
+		X any `json:"x"`
+	}
+	for _, depth := range []int{maxExactDepth + 1, 1 << 20} {
+		raw := `{"x":` + strings.Repeat("[", depth) + strings.Repeat("]", depth) + `}`
+		if err := ExactFields([]byte(raw), &target); err == nil || !strings.Contains(err.Error(), "too deep") {
+			t.Fatalf("depth %d: %v", depth, err)
+		}
+	}
+	raw := `{"x":` + strings.Repeat("[", 100) + strings.Repeat("]", 100) + `}`
+	if err := ExactFields([]byte(raw), &target); err != nil {
+		t.Fatal(err)
+	}
+}

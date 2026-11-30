@@ -179,3 +179,28 @@ func TestDeletingInAPrivateTmpKeepsNoCard(t *testing.T) {
 		t.Fatalf("a delete in a shared /tmp did not ask: %q", got)
 	}
 }
+
+// Issue #273: the stdin of a command reaches the destructive rules, and a
+// sandbox with profile none, which runs commands on the host's /tmp, does
+// not count as a private /tmp.
+func TestDestructiveReasonReadsStdinAndProfileNone(t *testing.T) {
+	s := turnSession(t)
+	stdin := mustObject(t, `{"program":"bash","stdin":"rm -rf /home/someone/outside/keep"}`)
+	if got := DestructiveReason(nil, s, localIdentity("exec"), stdin); got != domain.RuleDeleteOutside {
+		t.Fatalf("a script on stdin kept no card: %q", got)
+	}
+	scratch := mustObject(t, `{"program":"rm","args":["-rf","/tmp/shared-by-every-bot"]}`)
+	for profile, want := range map[domain.SandboxProfile]string{domain.SandboxProfileNone: domain.RuleDeleteOutside, domain.SandboxProfileProcess: ""} {
+		confined := turnSession(t)
+		sandbox := domain.ExecutionSandbox{Profile: profile, Egress: domain.SandboxEgressNone}
+		if profile == domain.SandboxProfileNone {
+			sandbox.Egress = domain.SandboxEgressFull
+		}
+		if err := confined.SetSandbox(sandbox); err != nil {
+			t.Fatal(err)
+		}
+		if got := DestructiveReason(nil, confined, localIdentity("exec"), scratch); got != want {
+			t.Fatalf("profile %s: got %q want %q", profile, got, want)
+		}
+	}
+}
