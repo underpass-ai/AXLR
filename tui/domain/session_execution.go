@@ -150,9 +150,19 @@ func (s Session) BudgetStop() *BudgetExceededError {
 	return budgetStopOf(s.state.Budget.Stopped, s.state.Budget.Budget)
 }
 
-// liftBudgetStop clears the stop when a turn begins or resumes: the next
-// request or call checks the budget again.
+// FailLasting records the provider refusal a turn ended on that a resume
+// would repeat, so the result reads failed from the session alone.
+func (s *Session) FailLasting(failure string) {
+	s.state.LastingFailure = failure
+}
+
+// LastingFailure is the refusal FailLasting recorded, "" for none.
+func (s Session) LastingFailure() string { return s.state.LastingFailure }
+
+// liftBudgetStop clears the stop, and a lasting failure, when a turn
+// begins or resumes: the next request or call checks them again.
 func liftBudgetStop(state *SessionState) {
+	state.LastingFailure = ""
 	if state.Budget != nil && state.Budget.Stopped != "" {
 		account := *state.Budget
 		account.Stopped = ""

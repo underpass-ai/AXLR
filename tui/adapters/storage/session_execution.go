@@ -30,6 +30,9 @@ type sessionExecution struct {
 	Correlation *dto.ExecutionCorrelation `json:"correlation,omitempty"`
 	Sandbox     *dto.ExecutionSandbox     `json:"sandbox,omitempty"`
 	Routing     *dto.ExecutionRouting     `json:"routing,omitempty"`
+	// LastingFailure is the provider refusal the turn ended on that a
+	// resume repeats (since 30 November 2026).
+	LastingFailure string `json:"lasting_failure,omitempty"`
 	// Skills is a pointer so that no pin at all (an execution with no
 	// catalog skill) is kept apart from no pins (the newest installed).
 	Skills *[]dto.ExecutionSkillPin `json:"skills,omitempty"`
@@ -43,6 +46,8 @@ type executionParts struct {
 	sandbox     *domain.ExecutionSandbox
 	skills      *domain.ExecutionSkills
 	routing     *domain.ExecutionRouting
+	// lastingFailure is Session.LastingFailure, "" for none.
+	lastingFailure string
 }
 
 func (s *SessionStore) executionPath(id domain.SessionID) string {
@@ -116,18 +121,18 @@ func (s *SessionStore) readExecution(id domain.SessionID) (executionParts, error
 		}
 		routing = &parsed
 	}
-	return executionParts{account: account, correlation: correlation, sandbox: sandbox, skills: skills, routing: routing}, nil
+	return executionParts{account: account, correlation: correlation, sandbox: sandbox, skills: skills, routing: routing, lastingFailure: record.LastingFailure}, nil
 }
 
 func (s *SessionStore) writeExecution(id domain.SessionID, parts executionParts) error {
 	account, correlation, sandbox := parts.account, parts.correlation, parts.sandbox
-	if account == nil && correlation == nil && sandbox == nil && parts.skills == nil && parts.routing == nil {
+	if account == nil && correlation == nil && sandbox == nil && parts.skills == nil && parts.routing == nil && parts.lastingFailure == "" {
 		if err := os.Remove(s.executionPath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		return nil
 	}
-	record := sessionExecution{Version: sessionExecutionVersion}
+	record := sessionExecution{Version: sessionExecutionVersion, LastingFailure: parts.lastingFailure}
 	if account != nil {
 		record.Budget = &sessionBudget{Limits: contract.ExecutionBudget(account.Budget), StartedAt: account.StartedAt.UTC(), Carried: spendRecord(account.Carried), Base: spendRecord(account.Base), Stopped: string(account.Stopped)}
 	}

@@ -74,6 +74,11 @@ type SessionState struct {
 	// Skills pins the execution's catalog skills, nil for the newest
 	// installed; kept beside the snapshot like Policy.
 	Skills *ExecutionSkills
+	// LastingFailure is the provider's refusal the turn ended on when a
+	// resume repeats it (the key, the credits, the request itself), "" for
+	// none; kept beside the snapshot like Budget's stop, so every reader
+	// of the session says failed (issue #288).
+	LastingFailure string
 }
 
 // RestoreSession validates transcript and activity together without executing work.

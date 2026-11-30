@@ -273,6 +273,10 @@ func New(deps Dependencies) AppModel {
 	for engine := range deps.EngineFacts {
 		m.Header.Engines = append(m.Header.Engines, singleLine(engine))
 	}
+	for _, fact := range deps.EngineFacts["made"] {
+		// The MADE entry names no work identity (engineFacts).
+		m.Header.MADEUnprepared = m.Header.MADEUnprepared || fact.ValueKey == "mcp.identityNone"
+	}
 	sort.Strings(m.Header.Engines)
 	m.withCommandAllows()
 	m.Composer.ApplyTheme(m.Theme)

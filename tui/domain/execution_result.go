@@ -62,6 +62,11 @@ func NewExecutionResult(s Session, err error) ExecutionResult {
 		// The console stopped a model that kept repeating a failure: the
 		// turn is interrupted, kept for a person, and the run failed.
 		result.Status, result.Error = ExecutionFailed, err.Error()
+	case err == nil && state.LastingFailure != "" && state.Status == StatusInterrupted:
+		// Read from the session alone, as the service reads it: the turn
+		// ended on a refusal a resume repeats (until 30 November 2026
+		// GetSession said interrupted, issue #288).
+		result.Status, result.Error = ExecutionFailed, state.LastingFailure
 	case err != nil && !errors.Is(err, context.Canceled) && lastingFailure(err):
 		// The provider refused the key, the credits or the request: a
 		// resume fails the same way (until 30 November 2026 such a run
@@ -155,6 +160,10 @@ func executionAnswer(messages []axlr.Message) axlr.Text {
 // lasting is an error that says whether asking again fails the same way,
 // as a provider's error does (adapters/provider ProviderError.Lasting).
 type lasting interface{ Lasting() bool }
+
+// LastingFailure reports an error, or one it wraps, that asking again
+// will not fix.
+func LastingFailure(err error) bool { return lastingFailure(err) }
 
 // lastingFailure reports an error, or one it wraps, that asking again will
 // not fix.

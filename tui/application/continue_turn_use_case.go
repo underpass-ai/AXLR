@@ -141,6 +141,11 @@ func (u ContinueTurnUseCase) Execute(ctx context.Context, session *domain.Sessio
 				return joinCause(cause, err)
 			}
 		}
+		if domain.LastingFailure(cause) && !errors.Is(cause, context.Canceled) {
+			// The session says failed to every reader, the service's
+			// GetSession too (issue #288).
+			next.FailLasting(bounded(cause.Error(), 1000))
+		}
 		// The caller's cancelled stream must not cancel saving its interrupted draft.
 		if err := u.Store.Save(context.WithoutCancel(ctx), next); err != nil {
 			return joinCause(cause, err)
@@ -319,6 +324,10 @@ func (u ContinueTurnUseCase) Execute(ctx context.Context, session *domain.Sessio
 	// candidates; past every candidate's cap the turn continues in a
 	// successor, as past the session model's (model_routing.go).
 	var ranked []domain.RouteCandidate
+	if refusal := u.ceremonyModelRefusal(ctx, *session); refusal != nil {
+		contextSpan.End(DiagnosticErrorInvalidState)
+		return interrupt(refusal)
+	}
 	if routing, routed := routingOf(*session); routed {
 		counted = RequestTokens(u.Tokens, guidance, tools, req.Messages[1:])
 		size := counted

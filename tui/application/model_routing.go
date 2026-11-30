@@ -23,6 +23,24 @@ func routingOf(s domain.Session) (domain.ExecutionRouting, bool) {
 	return routing, true
 }
 
+// ceremonyModelRefusal refuses a request a ceremony sends to a model of
+// its own (the planner) when the session's routing keeps every request on
+// this host and that model is not on it: routingOf leaves such a request
+// to the ceremony, but never off the host (until 30 November 2026 it went
+// to the planner wherever it ran, issue #287). A console that knows
+// nothing of the model refuses it too.
+func (u ContinueTurnUseCase) ceremonyModelRefusal(ctx context.Context, s domain.Session) error {
+	routing, routed := s.Routing()
+	run, live := s.Ceremony()
+	if !routed || routing.AllowsRemote() || !live || run.Model == "" {
+		return nil
+	}
+	if u.Routing != nil && u.Routing.RouteFacts(ctx, root.ModelID(run.Model)).Local {
+		return nil
+	}
+	return &RouteUnavailableError{Summary: "the ceremony's model " + run.Model + " runs off this host, and the execution's routing allows no remote provider"}
+}
+
 // rankRoutes ranks the routing's candidates for a request of counted
 // tokens: what the console knows of each, the request's size as each is
 // estimated to count it, the routing's narrowing of each cap, and each

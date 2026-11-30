@@ -32,6 +32,10 @@ type Header struct {
 	// until the first prompt, at launch and after /new, although MADE had
 	// connected at launch.
 	Engines []string
+	// MADEUnprepared marks a MADE entry this console cannot prepare (its
+	// trusted host is no work identity): no instance opens, so the header
+	// does not promise one (issue #289).
+	MADEUnprepared bool
 }
 
 // memory is the header's memory segment: the about, the count and the
@@ -54,6 +58,8 @@ func (h Header) memory(theme Theme) string {
 		} else {
 			parts = append(parts, theme.T("header.instanceOpen"))
 		}
+	} else if instance == nil && h.MADEUnprepared && slices.Contains(h.Engines, "made") {
+		parts = append(parts, theme.T("header.madeUnprepared"))
 	} else if instance == nil && len(h.State.Messages) == 0 && slices.Contains(h.Engines, "made") {
 		// The session's instance opens with its first prompt.
 		parts = append(parts, theme.T("header.instancePending"))
