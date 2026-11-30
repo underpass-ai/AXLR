@@ -159,11 +159,18 @@ func (c *Client) post(ctx context.Context, body []byte) ([]byte, error) {
 		case resp.StatusCode == http.StatusTooManyRequests:
 			return nil, errors.New(name + " rate limit persisted after retries")
 		case resp.StatusCode < 200 || resp.StatusCode >= 300:
-			// The provider's reason, such as a model it does not serve,
-			// fails this judgement and names it.
+			// The provider's reason fails this judgement and names it.
 			message := fmt.Sprintf("%s HTTP %d", name, resp.StatusCode)
-			if detail := refusalDetail(data); detail != "" {
+			detail := refusalDetail(data)
+			if detail != "" {
 				message += ": " + detail
+			}
+			if c.servesNot(resp.StatusCode, detail) {
+				// A model OpenRouter does not serve, such as TypeSafe's
+				// jev-1.13.0 from a file written before jev.provider,
+				// holds like a refused key: the console says so once and
+				// stops asking, instead of failing every check unseen.
+				return nil, &application.JudgeRefusal{Status: resp.StatusCode, Message: message}
 			}
 			return nil, errors.New(message)
 		case readErr != nil:
@@ -235,6 +242,16 @@ func (c *Client) verdict(data []byte, question application.JudgementQuestion) (a
 
 func probability(p *float64) bool {
 	return p != nil && !math.IsNaN(*p) && *p >= 0 && *p <= 1
+}
+
+// servesNot reports an OpenRouter client error that names the model asked,
+// which OpenRouter gives for an id it does not route. The status it uses
+// is not pinned here: any 4xx but a timeout or a rate limit, with the
+// model in its message. TypeSafe's own errors are left as they were.
+func (c *Client) servesNot(status int, detail string) bool {
+	return c.provider.Name == ProviderOpenRouter && status >= 400 && status < 500 &&
+		status != http.StatusRequestTimeout && status != http.StatusTooManyRequests &&
+		strings.Contains(detail, c.model)
 }
 
 // refusalDetail is the message the provider gave with a refusal, on one

@@ -150,16 +150,46 @@ func TestOpenRouterFailuresNameOpenRouter(t *testing.T) {
 			t.Fatalf("%d: %v", status, err)
 		}
 	}
-	srv := server(t, func(w http.ResponseWriter, _ map[string]any) {
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = io.WriteString(w, `{"error":{"code":404,"message":"No endpoints found for typesafe/jev-1.14.0."}}`)
-	})
-	_, err := openRouterClient(t, srv, "jev-1.14.0").Judge(context.Background(), application.JudgementQuestion{State: "s", Question: "q?"})
-	var refusal *application.JudgeRefusal
-	if err == nil || errors.As(err, &refusal) || err.Error() != "OpenRouter HTTP 404: No endpoints found for typesafe/jev-1.14.0." {
-		t.Fatalf("unserved model: %v", err)
+	// A client error that names the model asked is an id OpenRouter does
+	// not serve: lasting, so the console says so once. The status is not
+	// pinned, since OpenRouter's is unverified.
+	for status, body := range map[int]string{
+		http.StatusNotFound:   `{"error":{"code":404,"message":"No endpoints found for typesafe/jev-1.13.0."}}`,
+		http.StatusBadRequest: `{"error":{"code":400,"message":"jev-1.13.0 is not a valid model ID"}}`,
+	} {
+		srv := server(t, func(w http.ResponseWriter, _ map[string]any) {
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, body)
+		})
+		_, err := openRouterClient(t, srv, "jev-1.13.0").Judge(context.Background(), application.JudgementQuestion{State: "s", Question: "q?"})
+		var refusal *application.JudgeRefusal
+		if !errors.As(err, &refusal) || refusal.Status != status || !strings.HasPrefix(refusal.Message, fmt.Sprintf("OpenRouter HTTP %d: ", status)) || !strings.Contains(refusal.Message, "jev-1.13.0") {
+			t.Fatalf("unserved model, %d: %v", status, err)
+		}
 	}
-	srv = server(t, func(w http.ResponseWriter, _ map[string]any) { _, _ = io.WriteString(w, `not json`) })
+	// Any other failure fails one judgement only: another 4xx, a 5xx
+	// naming the model, and TypeSafe's own errors.
+	for _, tc := range []struct {
+		status int
+		body   string
+		client func(*testing.T, *httptest.Server) *Client
+	}{
+		{http.StatusBadRequest, `{"error":{"message":"state too long"}}`, func(t *testing.T, s *httptest.Server) *Client { return openRouterClient(t, s, "jev-1.13.0") }},
+		{http.StatusBadGateway, `{"error":{"message":"jev-1.13.0 upstream failed"}}`, func(t *testing.T, s *httptest.Server) *Client { return openRouterClient(t, s, "jev-1.13.0") }},
+		{http.StatusRequestTimeout, `{"error":{"message":"jev-1.13.0 timed out"}}`, func(t *testing.T, s *httptest.Server) *Client { return openRouterClient(t, s, "jev-1.13.0") }},
+		{http.StatusNotFound, `{"detail":"jev-1.14.0 not found"}`, client},
+	} {
+		srv := server(t, func(w http.ResponseWriter, _ map[string]any) {
+			w.WriteHeader(tc.status)
+			_, _ = io.WriteString(w, tc.body)
+		})
+		_, err := tc.client(t, srv).Judge(context.Background(), application.JudgementQuestion{State: "s", Question: "q?"})
+		var refusal *application.JudgeRefusal
+		if err == nil || errors.As(err, &refusal) || !strings.Contains(err.Error(), fmt.Sprintf("HTTP %d: ", tc.status)) {
+			t.Fatalf("%d %s: %v", tc.status, tc.body, err)
+		}
+	}
+	srv := server(t, func(w http.ResponseWriter, _ map[string]any) { _, _ = io.WriteString(w, `not json`) })
 	if _, err := openRouterClient(t, srv, "").Judge(context.Background(), application.JudgementQuestion{State: "s", Question: "q?"}); err == nil || err.Error() != "invalid OpenRouter response" {
 		t.Fatalf("malformed: %v", err)
 	}

@@ -8,8 +8,9 @@ import (
 	"github.com/underpass-ai/AXLR/tui/domain"
 )
 
-// JudgeRefusal is TypeSafe refusing Jev's requests in a way asking again
-// will not fix: the key (401, 403) or the organization's credits (402).
+// JudgeRefusal is Jev's provider refusing its requests in a way asking
+// again will not fix: the key (401, 403), the organization's credits (402),
+// or, through OpenRouter, a model it does not serve.
 type JudgeRefusal struct {
 	Status  int
 	Message string
