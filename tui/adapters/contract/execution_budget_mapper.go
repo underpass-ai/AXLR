@@ -3,7 +3,6 @@ package contract
 import (
 	"encoding/json"
 	"errors"
-	"io"
 
 	"github.com/underpass-ai/AXLR/tui/domain"
 	"github.com/underpass-ai/AXLR/tui/dto"
@@ -23,16 +22,16 @@ func ParseExecutionBudget(raw []byte) (domain.ExecutionBudget, error) {
 	var wrapped struct {
 		Budget json.RawMessage `json:"budget"`
 	}
-	if decoder := strictDecoder(raw); decoder.Decode(&wrapped) == nil && wrapped.Budget != nil {
+	if decodeExact(raw, &wrapped) == nil && wrapped.Budget != nil {
 		raw = wrapped.Budget
 	}
 	var wire dto.ExecutionBudget
-	decoder := strictDecoder(raw)
-	if err := decoder.Decode(&wire); err != nil {
-		return domain.ExecutionBudget{}, errors.New("the budget must be the contract's object: seconds, requests, tool_calls and usd, with no other field")
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
+	err := decodeExact(raw, &wire)
+	if errors.Is(err, errTrailing) {
 		return domain.ExecutionBudget{}, errors.New("trailing data after the budget")
+	}
+	if err != nil {
+		return domain.ExecutionBudget{}, contractError("the budget must be the contract's object: seconds, requests, tool_calls and usd, with no other field", err)
 	}
 	return DomainExecutionBudget(wire)
 }

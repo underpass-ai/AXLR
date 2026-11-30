@@ -358,7 +358,7 @@ Object; absent means none. The routing an execution takes when it brings none: a
 |:--|:--|:--|:--|
 | `candidates` | array of strings | required, 1 to 8 | The models an execution may ask: `local_models` ids or OpenRouter ids |
 | `objective` | `"cost"` \| `"latency"` \| `"quality-first"` | required | How the candidates are ranked for each request |
-| `allow_remote_providers` | boolean | `true` | `false` keeps every request on this machine: only `local_models` entries whose `url` names a loopback address (`localhost`, `127.0.0.1`, `::1`) may be asked. A server elsewhere on the network, such as another node of a cluster, and a native API entry count as remote |
+| `allow_remote_providers` | boolean | `true` | `false` keeps every request on this machine: only `local_models` entries whose `url` names a loopback address (`localhost`, `127.0.0.1`, `::1`) may be asked. A server elsewhere on the network, such as another node of a cluster, and a native API entry count as remote. Jev, which answers at TypeSafe, is off for such a session (until 30 November 2026 its final check still sent the turn there) |
 | `max_context_tokens` | integer | `0` (none) | A cap on every request's context on top of each model's own; past every candidate's cap the turn continues in a successor session |
 | `max_request_usd` | number | `0` (none) | A ceiling on one request's expected cost; a candidate over it, or whose cost cannot be told yet, is not asked |
 
@@ -542,7 +542,7 @@ Refused: `settings jobs.max_active must be between 1 and 8`. Each job runs a mod
 
 ### jev
 
-TypeSafe Jev, an external judgement model. Absent, or with both switches off, nothing is sent to TypeSafe. Source: [user_settings.go](../tui/adapters/storage/user_settings.go), [typesafe/client.go](../tui/adapters/typesafe/client.go).
+TypeSafe Jev, an external judgement model. Absent, or with both switches off, nothing is sent to TypeSafe; nor is anything for a session whose routing has `allow_remote_providers: false` (until 30 November 2026 its final check still was). Source: [user_settings.go](../tui/adapters/storage/user_settings.go), [typesafe/client.go](../tui/adapters/typesafe/client.go).
 
 | Key | Type | Default | Limits and meaning |
 |:--|:--|:--|:--|

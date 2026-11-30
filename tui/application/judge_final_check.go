@@ -35,7 +35,7 @@ const (
 // (a live ceremony, a pending decision) and on any Jev failure it does
 // nothing: the check can only add a turn, never block one.
 func checkFinalAnswer(ctx context.Context, s *domain.Session, u ContinueTurnUseCase, emit func(Event) error) (bool, error) {
-	if !u.Judge.checksFinal() || s.Status() != domain.StatusComplete {
+	if !u.Judge.checksFinal(*s) || s.Status() != domain.StatusComplete {
 		return false, nil
 	}
 	if _, live := s.Ceremony(); live {

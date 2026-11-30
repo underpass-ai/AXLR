@@ -228,5 +228,13 @@ func (s *Session) SetRouting(routing ExecutionRouting) error {
 	return nil
 }
 
+// KeepsRequestsOnHost reports a session whose routing allows no remote
+// provider: nothing of it may leave this machine, a model request or
+// Jev's questions to TypeSafe alike (until 30 November 2026 Jev's final
+// check still sent the turn to TypeSafe, issue #265).
+func (s Session) KeepsRequestsOnHost() bool {
+	return s.state.Routing != nil && !s.state.Routing.AllowsRemote()
+}
+
 // ClearRouting sends the session's requests to its own model again.
 func (s *Session) ClearRouting() { s.state.Routing = nil }

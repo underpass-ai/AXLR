@@ -3,7 +3,6 @@ package contract
 import (
 	"encoding/json"
 	"errors"
-	"io"
 
 	root "github.com/underpass-ai/AXLR/domain"
 	"github.com/underpass-ai/AXLR/tui/domain"
@@ -24,16 +23,16 @@ func ParseExecutionSandbox(raw []byte) (domain.ExecutionSandbox, error) {
 	var wrapped struct {
 		Sandbox json.RawMessage `json:"sandbox"`
 	}
-	if decoder := strictDecoder(raw); decoder.Decode(&wrapped) == nil && wrapped.Sandbox != nil {
+	if decodeExact(raw, &wrapped) == nil && wrapped.Sandbox != nil {
 		raw = wrapped.Sandbox
 	}
 	var wire dto.ExecutionSandbox
-	decoder := strictDecoder(raw)
-	if err := decoder.Decode(&wire); err != nil {
-		return domain.ExecutionSandbox{}, errors.New("the sandbox must be the contract's object: profile, egress, allow, writable, readable and container, with no other field")
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
+	err := decodeExact(raw, &wire)
+	if errors.Is(err, errTrailing) {
 		return domain.ExecutionSandbox{}, errors.New("trailing data after the sandbox")
+	}
+	if err != nil {
+		return domain.ExecutionSandbox{}, contractError("the sandbox must be the contract's object: profile, egress, allow, writable, readable and container, with no other field", err)
 	}
 	return DomainExecutionSandbox(wire)
 }

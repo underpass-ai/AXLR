@@ -35,7 +35,7 @@ func remindMemory(ctx context.Context, s *domain.Session, u ContinueTurnUseCase,
 	if s.Status() != domain.StatusComplete || !modelRecordsMemory(*s) {
 		return false, nil
 	}
-	if u.Session.settles() && u.Session.recordsTurn(*s) {
+	if u.Session.settles(*s) && u.Session.recordsTurn(*s) {
 		// Jev decides what the turn settled (decision D5), at the turn's
 		// record: without one (MADE unavailable, the instance closed) Jev is
 		// never asked and the reminder is the only prompt to record.

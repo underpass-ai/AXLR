@@ -176,7 +176,7 @@ func TestJevSettlementRoutesAndDeclines(t *testing.T) {
 	}
 	// Without Jev nothing is asked and the reminder stands.
 	c, _, _, _ = sessionCeremonyFor(t, &fakeEngine{})
-	if c.settles() {
+	if c.settles(domain.Session{}) {
 		t.Fatal("settles without Jev")
 	}
 	s := turnSession(t)
@@ -184,7 +184,7 @@ func TestJevSettlementRoutesAndDeclines(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Judge = &scriptedJudge{}
-	if !c.settles() {
+	if !c.settles(s) {
 		t.Fatal("does not settle with Jev and a journal")
 	}
 	if reminded, err := remindMemory(context.Background(), &s, ContinueTurnUseCase{Store: &memoryStore{}, Session: c}, func(Event) error { return nil }); reminded || err != nil {
