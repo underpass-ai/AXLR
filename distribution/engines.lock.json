@@ -2,9 +2,9 @@
   "version": 1,
   "engines": {
     "kmp": {
-      "version": "v1.0.1",
-      "linux/amd64": {"url": "https://github.com/underpass-ai/kmp/releases/download/v1.0.1/kmp-mcp-v1.0.1-x86_64-unknown-linux-gnu", "sha256": "f9058971ab2b9fea013b7d47e0326d1bc417d9685338ab0993bb871af003bcef"},
-      "linux/arm64": {"url": "https://github.com/underpass-ai/kmp/releases/download/v1.0.1/kmp-mcp-v1.0.1-aarch64-unknown-linux-gnu", "sha256": "4ec217b016ac6f650a823e7b07f207f8e79f4f11471e8905f1c39c309956e256"}
+      "version": "v1.0.2",
+      "linux/amd64": {"url": "https://github.com/underpass-ai/kmp/releases/download/v1.0.2/kmp-mcp-v1.0.2-x86_64-unknown-linux-gnu", "sha256": "07da5031e558f002ebccba21dc021ba9b02e9a2f8fad5d46b83a07ba32da8e75"},
+      "linux/arm64": {"url": "https://github.com/underpass-ai/kmp/releases/download/v1.0.2/kmp-mcp-v1.0.2-aarch64-unknown-linux-gnu", "sha256": "7e0e330c5fe1ca5ffba658ad61d727211db171ba07ce4e9ff8cc8326b34d141c"}
     },
     "made": {
       "version": "v0.12.1",
