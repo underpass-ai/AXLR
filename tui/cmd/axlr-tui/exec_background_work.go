@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+
+	"github.com/underpass-ai/AXLR/tui/application"
 )
 
 type backgroundWorkKey struct{}
@@ -32,4 +34,17 @@ func backgroundWorkOf(ctx context.Context) string {
 		return ""
 	}
 	return fmt.Sprintf("plan %s is approved, but its tasks run in the console's background, which --exec does not keep: none ran; it is left interrupted with its tasks pending, start it from /plan in the console", strings.Join(ids, ", "))
+}
+
+type judgeKey struct{}
+
+// withJudge lets an execution's result say when Jev was refused.
+func withJudge(ctx context.Context, judge *application.Judge) context.Context {
+	return context.WithValue(ctx, judgeKey{}, judge)
+}
+
+// judgeOf is the console's Jev, nil without one.
+func judgeOf(ctx context.Context) *application.Judge {
+	judge, _ := ctx.Value(judgeKey{}).(*application.Judge)
+	return judge
 }

@@ -22,7 +22,8 @@ const recallSchema = `{"type":"object","properties":{` +
 	`"question":{"type":"string","minLength":1,"maxLength":2000,"description":"What you want to know (ask), or what you are resuming (wake)."},` +
 	`"about":{"type":"string","minLength":1,"maxLength":256,"description":"The about to read; by default the session's (the one axlr_session shows)."},` +
 	`"since":{"type":"string","minLength":4,"maxLength":40,"description":"An RFC 3339 instant or a date: history from it onwards, or a question answered within it."},` +
-	`"mode":{"type":"string","enum":["ask","wake","history"],"description":"ask (default with a question): an evidence-backed answer or UNKNOWN. wake (default without one): where the work stands. history: the newest entries, or those since the instant."}},` +
+	`"mode":{"type":"string","enum":["ask","wake","history"],"description":"ask (default with a question): an evidence-backed answer or UNKNOWN. wake (default without one): where the work stands. history: the entries newest first, each with its time; with since, those from the instant on."},` +
+	`"continuation":{"type":"string","minLength":1,"maxLength":512,"description":"history only: the continuation an earlier history answer gave, to read the older entries that follow; send the same about and since."}},` +
 	`"additionalProperties":false}`
 
 // RecallTool is axlr_recall, offered whenever KMP is connected: the console
@@ -34,7 +35,7 @@ func RecallTool() domain.AvailableTool {
 	schema, _ := root.NewJSONObject([]byte(recallSchema))
 	return domain.AvailableTool{Identity: identity, Definition: root.ToolDefinition{
 		Name:        HostRecallName,
-		Description: "Read the workspace's memory in one call. With a question: an evidence-backed answer under the session's about, or UNKNOWN, which is a valid answer; never invent a memory. mode wake: where the work on the about stands. mode history: its newest entries, or those since an instant. The console adds the about and the budget; it needs no schema read. Read-only.",
+		Description: "Read the workspace's memory in one call. With a question: an evidence-backed answer under the session's about, or UNKNOWN, which is a valid answer; never invent a memory. mode wake: where the work on the about stands. mode history: its entries newest first with their times, or those since an instant, and a continuation to read older ones. The console adds the about and the budget; it needs no schema read. Read-only.",
 		Parameters:  schema,
 	}}
 }
@@ -45,12 +46,12 @@ func (u HostToolUseCase) hostRecall(ctx context.Context, session domain.Session,
 	if u.Recall == nil {
 		return nil, errors.New("memory is not connected in this console")
 	}
-	args, err := decodeHostArguments(arguments, "question", "about", "since", "mode", WhyArgument)
+	args, err := decodeHostArguments(arguments, "question", "about", "since", "mode", "continuation", WhyArgument)
 	if err != nil {
 		return nil, err
 	}
-	var question, about, since, mode string
-	for key, target := range map[string]*string{"question": &question, "about": &about, "since": &since, "mode": &mode} {
+	var question, about, since, mode, continuation string
+	for key, target := range map[string]*string{"question": &question, "about": &about, "since": &since, "mode": &mode, "continuation": &continuation} {
 		if raw, exists := args[key]; exists {
 			if err := json.Unmarshal(raw, target); err != nil {
 				return nil, fmt.Errorf("%s must be a string", key)
@@ -86,12 +87,22 @@ func (u HostToolUseCase) hostRecall(ctx context.Context, session domain.Session,
 	} else if err := checkBoundRead(session, about); err != nil {
 		return nil, err
 	}
-	request := RecallRequest{Mode: mode, About: about, Intent: question, Since: since, Entries: recallHistoryEntries}
+	// A strict-schema model fills every field: a continuation outside a
+	// history, or one no history answer gave, is left out, and said so.
+	continuation = strings.TrimSpace(continuation)
+	ignored := ""
+	if continuation != "" && (mode != RecallHistory || !(strings.HasPrefix(continuation, "page:") || strings.HasPrefix(continuation, "from:"))) {
+		continuation, ignored = "", "continuation ignored: only a history answer's continuation, with mode history, reads on"
+	}
+	request := RecallRequest{Mode: mode, About: about, Intent: question, Since: since, Entries: recallHistoryEntries, Continuation: continuation}
 	result, err := u.Recall.Recall(ctx, request)
 	if err != nil {
 		return nil, err
 	}
 	answer := map[string]any{"about": result.About, "mode": result.Mode, "recorded": !result.Empty}
+	if ignored != "" {
+		answer["note"] = ignored
+	}
 	if result.Empty {
 		answer["memory"] = "nothing recorded under " + result.About
 		return answer, nil

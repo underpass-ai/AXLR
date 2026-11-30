@@ -428,6 +428,11 @@ func execLoop(ctx context.Context, first execStep, start application.StartTurnUs
 			result.Status, result.Error = domain.ExecutionInterrupted, unfinished
 		}
 	}
+	if refused := judgeOf(ctx).Refused(); refused != nil {
+		notice := application.JudgeUnavailableNotice(refused)
+		result.Warnings = append(result.Warnings, notice)
+		fmt.Fprintln(stderr, "axlr-tui:", notice)
+	}
 	result.Spanned(predecessors...)
 	result.Delivered(spanned...)
 	read := make([]domain.ReceiptSession, 0, len(spanned)+1)

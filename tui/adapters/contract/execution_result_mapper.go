@@ -30,6 +30,7 @@ func ExecutionResult(result domain.ExecutionResult) dto.ExecutionResult {
 	for _, artifact := range result.Artifacts {
 		out.Artifacts = append(out.Artifacts, ExecutionArtifact(artifact))
 	}
+	out.Warnings = append([]string(nil), result.Warnings...)
 	if result.Pending != nil {
 		out.Pending = &dto.ExecutionCall{ID: string(result.Pending.ID), Tool: string(result.Pending.Name), Arguments: json.RawMessage(result.Pending.Arguments.Bytes())}
 	}
