@@ -316,6 +316,7 @@ The result lists every artifact of the sessions the execution spanned, in delive
 | `usage` | The ledgers of the spanned sessions, summed; `cost_usd` sums the `cost_requests` that reported a cost, and `unmetered_requests` the ones that reported none |
 | `artifacts` | What the execution delivered with `axlr_deliver` ([above](#artifacts)), in every session it spanned; empty when it delivered nothing |
 | `correlation` | The execution's correlation ids, as given; absent without any |
+| `warnings` | What the run could not do as configured, one line each, such as `Jev is unavailable for the rest of this console: TypeSafe refused: no API credits (HTTP 402)…`; absent when there is nothing to say (since 30 November 2026) |
 
 | `status` | Meaning | `axlr-tui` exit code |
 |---|---|---|

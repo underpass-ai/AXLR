@@ -103,6 +103,9 @@ func (u AgentTurnUseCase) Execute(ctx context.Context, s *domain.Session, emit f
 				if err := u.Continue.Session.EndTurn(ctx, s); err != nil {
 					return err
 				}
+				if err := tellJudgeRefusal(ctx, s, u.Continue, emit); err != nil {
+					return err
+				}
 				titleUntitled(ctx, *s, u.Continue.SessionLabels)
 				return nil
 			}

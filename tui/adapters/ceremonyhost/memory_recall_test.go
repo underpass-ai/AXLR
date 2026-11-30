@@ -83,7 +83,8 @@ func TestRecallAskCompactsTheEvidence(t *testing.T) {
 	}
 }
 
-func TestRecallHistoryRewindsFromNowOrReadsForwardFromSince(t *testing.T) {
+// History reads newest first, from now or within [since, now) (issue #297).
+func TestRecallHistoryRewindsFromNowOrWithinSince(t *testing.T) {
 	var requests []map[string]any
 	var tools []string
 	entries := map[string]any{"summary": "Returned 1 temporal entry.", "warnings": []any{}, "page": map[string]any{"has_more": false},
@@ -94,13 +95,40 @@ func TestRecallHistoryRewindsFromNowOrReadsForwardFromSince(t *testing.T) {
 		t.Fatalf("%+v %v %+v", got, err, requests[0])
 	}
 	history := got.Answer["entries"].([]map[string]any)
-	if len(history) != 1 || history[0]["ref"] != "ws:s:entry:turn:t1" || history[0]["occurred_at"] != "2026-10-13T15:22:19Z" || history[0]["kind"] != "turn" || got.Answer["summary"] != "Returned 1 temporal entry." {
+	if len(history) != 1 || history[0]["ref"] != "ws:s:entry:turn:t1" || history[0]["at"] != "2026-10-13T15:22:19Z" || history[0]["kind"] != "turn" || got.Answer["summary"] != "Returned 1 temporal entry." {
 		t.Fatalf("%+v", got.Answer)
 	}
-	if _, err := m.Recall(context.Background(), application.RecallRequest{Mode: application.RecallHistory, About: "ws:s", Since: "2026-10-01T00:00:00Z"}); err != nil || requests[1]["move"] != "forward" || requests[1]["interval"].(map[string]any)["start"] != "2026-10-01T00:00:00Z" || requests[1]["limit"].(map[string]any)["entries"] != float64(10) {
+	if _, err := m.Recall(context.Background(), application.RecallRequest{Mode: application.RecallHistory, About: "ws:s", Since: "2026-10-01T00:00:00Z"}); err != nil || requests[1]["move"] != "rewind" || requests[1]["interval"].(map[string]any)["start"] != "2026-10-01T00:00:00Z" || requests[1]["limit"].(map[string]any)["entries"] != float64(10) {
 		t.Fatalf("%v %+v", err, requests[1])
 	}
 	if _, has := requests[1]["from"]; has {
 		t.Fatalf("from with interval: %+v", requests[1])
+	}
+}
+
+// Issue #297: each entry keeps its time whatever clock its coordinate
+// carries, and KMP's continuation reaches the model, which passes it back.
+func TestRecallHistoryKeepsTimesAndTheContinuation(t *testing.T) {
+	var requests []map[string]any
+	var tools []string
+	first := map[string]any{"summary": "Returned 1 temporal entry.", "page": map[string]any{"has_more": false},
+		"entries":      []any{map[string]any{"kind": "observation", "ref": "project:ws:entry:observation:new", "text": "tangerine-otter", "coordinates": []any{map[string]any{"dimension": "session", "observed_at": "2026-11-30T00:40:00Z", "ingested_at": "2026-11-30T00:40:01Z"}}}},
+		"next_actions": []any{map[string]any{"tool": "kmp_time", "arguments": map[string]any{"move": "rewind", "from": map[string]any{"ref": "project:ws:entry:observation:new"}}}}}
+	paged := map[string]any{"page": map[string]any{"has_more": true, "next_cursor": "kmpt1:2:abc"}, "entries": []any{}}
+	m := recallAnswers(t, &requests, &tools, first, paged, first)
+	got, err := m.Recall(context.Background(), application.RecallRequest{Mode: application.RecallHistory, About: "project:ws", Since: "2026-11-29T00:00:00Z"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := got.Answer["entries"].([]map[string]any)
+	if entries[0]["at"] != "2026-11-30T00:40:00Z" || got.Answer["continuation"] != "from:project:ws:entry:observation:new" || got.Answer["partial"] != true {
+		t.Fatalf("%+v", got.Answer)
+	}
+	got, err = m.Recall(context.Background(), application.RecallRequest{Mode: application.RecallHistory, About: "project:ws", Since: "2026-11-29T00:00:00Z", Continuation: "from:project:ws:entry:observation:new"})
+	if err != nil || requests[1]["from"].(map[string]any)["ref"] != "project:ws:entry:observation:new" || requests[1]["interval"].(map[string]any)["start"] != "2026-11-29T00:00:00Z" || got.Answer["continuation"] != "page:kmpt1:2:abc" {
+		t.Fatalf("%v %+v %+v", err, requests[1], got.Answer)
+	}
+	if _, err := m.Recall(context.Background(), application.RecallRequest{Mode: application.RecallHistory, About: "project:ws", Continuation: "page:kmpt1:2:abc"}); err != nil || requests[2]["page"].(map[string]any)["cursor"] != "kmpt1:2:abc" {
+		t.Fatalf("%v %+v", err, requests[2])
 	}
 }

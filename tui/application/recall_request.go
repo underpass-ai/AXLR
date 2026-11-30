@@ -6,4 +6,7 @@ package application
 type RecallRequest struct {
 	Mode, About, Intent, Since string
 	Entries                    int
+	// Continuation reads the next page of a history: the token an
+	// earlier history answer gave, with the same about and since.
+	Continuation string
 }

@@ -1069,6 +1069,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, launch 
 		if planRunner != nil {
 			ctx = withBackgroundWork(ctx, planRunner)
 		}
+		if judge != nil {
+			ctx = withJudge(ctx, judge)
+		}
 		if *decideFlag != "" {
 			final, code = execDecision(ctx, resolve, start, agent, store, *session, *callFlag, execDecided, steer, *jsonFlag, execOutput, stderr)
 		} else {

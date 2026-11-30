@@ -65,16 +65,29 @@ func (m Memory) Recall(ctx context.Context, request application.RecallRequest) (
 		}
 		arguments["limit"] = map[string]any{"entries": entries}
 		arguments["budget"] = map[string]any{"max_bytes": recallHistoryBytes}
+		// Newest first, from now or within [since, now): until 30 November
+		// 2026 a since read oldest first, and "what did I record this
+		// session" saw only an earlier session's entries (issue #297).
+		// KMP needs from or interval (13 October 2026: "move rewind
+		// requires `from`").
+		arguments["move"] = "rewind"
 		if request.Since != "" {
-			// Oldest first from the instant; KMP needs from or interval
-			// (seen on 13 October 2026: "move rewind requires `from`").
-			arguments["move"], arguments["interval"] = "forward", map[string]any{"start": request.Since}
+			arguments["interval"] = map[string]any{"start": request.Since}
 		} else {
 			now := time.Now
 			if m.Now != nil {
 				now = m.Now
 			}
-			arguments["move"], arguments["from"] = "rewind", map[string]any{"time": now().UTC().Format(time.RFC3339)}
+			arguments["from"] = map[string]any{"time": now().UTC().Format(time.RFC3339)}
+		}
+		switch kind, value, _ := strings.Cut(request.Continuation, ":"); {
+		case request.Continuation == "":
+		case kind == "page" && value != "":
+			arguments["page"] = map[string]any{"cursor": value}
+		case kind == "from" && value != "":
+			arguments["from"] = map[string]any{"ref": value}
+		default:
+			return application.RecallResult{}, errors.New("the continuation is not one a history answer gave; send it as it was returned")
 		}
 	default:
 		return application.RecallResult{}, fmt.Errorf("unknown recall mode %q", request.Mode)
@@ -178,11 +191,8 @@ func historyAnswer(packet map[string]any) map[string]any {
 		if text, _ := entry["text"].(string); text != "" {
 			compact["text"] = bounded(text, recallTextBytes)
 		}
-		if coordinates, _ := entry["coordinates"].([]any); len(coordinates) > 0 {
-			first, _ := coordinates[0].(map[string]any)
-			if at, _ := first["occurred_at"].(string); at != "" {
-				compact["occurred_at"] = at
-			}
+		if at := entryTime(entry); at != "" {
+			compact["at"] = at
 		}
 		if len(compact) > 0 {
 			entries = append(entries, compact)
@@ -192,13 +202,67 @@ func historyAnswer(packet map[string]any) map[string]any {
 	if entries == nil {
 		answer["entries"] = []map[string]any{}
 	}
+	// The next page, as KMP offers it: this response's page cursor, or the
+	// next stretch of history before the last entry given. The model
+	// passes it back as continuation (until 30 November 2026 it was
+	// dropped and the model could not read on).
 	if page, _ := packet["page"].(map[string]any); page != nil {
 		if more, _ := page["has_more"].(bool); more {
-			answer["partial"] = true
+			if cursor, _ := page["next_cursor"].(string); cursor != "" {
+				answer["continuation"] = "page:" + cursor
+			}
 		}
+	}
+	if _, paged := answer["continuation"]; !paged {
+		if ref := historyContinuation(packet); ref != "" {
+			answer["continuation"] = "from:" + ref
+		}
+	}
+	if _, more := answer["continuation"]; more {
+		answer["partial"] = true
+		answer["next"] = "older entries follow: call axlr_recall again with mode history, the same about and since, and this continuation"
 	}
 	if warnings, _ := packet["warnings"].([]any); len(warnings) > 0 {
 		answer["warnings"] = warnings
 	}
 	return answer
+}
+
+// entryTime is when an entry happened, as its first coordinate says: its
+// occurred time, else when it was observed or ingested (KMP 1.0 writes
+// carry the last two; until 30 November 2026 only occurred_at was read).
+func entryTime(entry map[string]any) string {
+	coordinates, _ := entry["coordinates"].([]any)
+	for _, raw := range coordinates {
+		coordinate, _ := raw.(map[string]any)
+		for _, key := range []string{"occurred_at", "observed_at", "ingested_at"} {
+			if at, _ := coordinate[key].(string); at != "" {
+				return at
+			}
+		}
+	}
+	for _, key := range []string{"occurred_at", "observed_at", "ingested_at"} {
+		if at, _ := entry[key].(string); at != "" {
+			return at
+		}
+	}
+	return ""
+}
+
+// historyContinuation is the entry ref KMP's next history read starts
+// before: the from of its kmp_time read action, "" when none follows.
+func historyContinuation(packet map[string]any) string {
+	actions, _ := packet["next_actions"].([]any)
+	for _, raw := range actions {
+		action, _ := raw.(map[string]any)
+		if tool, _ := action["tool"].(string); tool != "" && tool != "kmp_time" {
+			continue
+		}
+		arguments, _ := action["arguments"].(map[string]any)
+		from, _ := arguments["from"].(map[string]any)
+		if ref, _ := from["ref"].(string); ref != "" {
+			return ref
+		}
+	}
+	return ""
 }

@@ -88,11 +88,23 @@ type Judge struct {
 // keeps its requests on the host is neither offered axlr_judge nor
 // checked nor settled by Jev (Session.KeepsRequestsOnHost).
 func (j *Judge) offersTool(s domain.Session) bool {
-	return j != nil && j.Port != nil && j.Tool && !s.KeepsRequestsOnHost()
+	return j != nil && j.Port != nil && j.Tool && !s.KeepsRequestsOnHost() && j.Refused() == nil
 }
 
 func (j *Judge) checksFinal(s domain.Session) bool {
-	return j != nil && j.Port != nil && j.FinalCheck && !s.KeepsRequestsOnHost()
+	return j != nil && j.Port != nil && j.FinalCheck && !s.KeepsRequestsOnHost() && j.Refused() == nil
+}
+
+// Refused is the lasting refusal that stopped Jev in this console, nil
+// while it answers (GuardedJudgement).
+func (j *Judge) Refused() *JudgeRefusal {
+	if j == nil {
+		return nil
+	}
+	if guard, ok := j.Port.(*GuardedJudgement); ok {
+		return guard.Refused()
+	}
+	return nil
 }
 
 func (j *Judge) toolPort(s domain.Session) JudgementPort {

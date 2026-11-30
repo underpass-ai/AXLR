@@ -32,7 +32,9 @@ func JevJudge(settings *storage.JevSettings, getenv func(string) string) (*appli
 		model = typesafe.DefaultModel
 	}
 	decisions := application.JudgeDecisions{Policy: policy, Supersede: settings.V2Supersede, Model: model}
-	return &application.Judge{Port: client, Tool: settings.Tool, FinalCheck: settings.FinalCheck, Threshold: settings.FinalThreshold, Decisions: decisions}, nil
+	// The guard stops asking once TypeSafe refuses the key or the credits
+	// (issue #298).
+	return &application.Judge{Port: &application.GuardedJudgement{Port: client}, Tool: settings.Tool, FinalCheck: settings.FinalCheck, Threshold: settings.FinalThreshold, Decisions: decisions}, nil
 }
 
 // SettleWith hands Jev to the settlement under the final check's policy:

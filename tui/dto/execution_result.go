@@ -19,6 +19,9 @@ type ExecutionResult struct {
 	Usage    ExecutionUsage  `json:"usage"`
 	// Correlation repeats the execution's ids; absent without any.
 	Correlation *ExecutionCorrelation `json:"correlation,omitempty"`
+	// Warnings say what the run could not do as configured, such as Jev
+	// refused by TypeSafe; absent when there is nothing to say.
+	Warnings []string `json:"warnings,omitempty"`
 	// Artifacts are what the execution delivered with axlr_deliver.
 	Artifacts []ExecutionArtifact `json:"artifacts"`
 }

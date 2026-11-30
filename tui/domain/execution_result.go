@@ -32,6 +32,9 @@ type ExecutionResult struct {
 	Artifacts []ExecutionArtifact
 	// Correlation repeats the execution's ids, nil without any.
 	Correlation *ExecutionCorrelation
+	// Warnings say what the run could not do as configured (Jev refused
+	// by TypeSafe, issue #298).
+	Warnings []string
 }
 
 // NewExecutionResult reads how an execution ended from the session the loop

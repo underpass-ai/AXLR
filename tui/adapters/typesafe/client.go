@@ -138,7 +138,15 @@ func (c *Client) post(ctx context.Context, body []byte) ([]byte, error) {
 			}
 			continue
 		case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-			return nil, fmt.Errorf("TypeSafe rejected the API key (HTTP %d)", resp.StatusCode)
+			// A refusal of the key or the credits holds: the console stops
+			// asking (application.GuardedJudgement, issue #298).
+			return nil, &application.JudgeRefusal{Status: resp.StatusCode, Message: fmt.Sprintf("TypeSafe rejected the API key (HTTP %d)", resp.StatusCode)}
+		case resp.StatusCode == http.StatusPaymentRequired:
+			message := "TypeSafe refused: no API credits (HTTP 402)"
+			if detail := refusalDetail(data); detail != "" {
+				message += ": " + detail
+			}
+			return nil, &application.JudgeRefusal{Status: resp.StatusCode, Message: message}
 		case resp.StatusCode == http.StatusTooManyRequests:
 			return nil, errors.New("TypeSafe rate limit persisted after retries")
 		case resp.StatusCode < 200 || resp.StatusCode >= 300:
@@ -209,4 +217,30 @@ func (c *Client) verdict(data []byte, question application.JudgementQuestion) (a
 
 func probability(p *float64) bool {
 	return p != nil && !math.IsNaN(*p) && *p >= 0 && *p <= 1
+}
+
+// refusalDetail is the message TypeSafe gave with a refusal, on one line
+// and bounded: {"detail":{"message":"…"}} or {"detail":"…"}.
+func refusalDetail(data []byte) string {
+	var body struct {
+		Detail json.RawMessage `json:"detail"`
+	}
+	if json.Unmarshal(data, &body) != nil || len(body.Detail) == 0 {
+		return ""
+	}
+	var text string
+	if json.Unmarshal(body.Detail, &text) != nil {
+		var detail struct {
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(body.Detail, &detail) != nil {
+			return ""
+		}
+		text = detail.Message
+	}
+	text = strings.Join(strings.Fields(text), " ")
+	if runes := []rune(text); len(runes) > 200 {
+		text = string(runes[:200]) + "…"
+	}
+	return text
 }
