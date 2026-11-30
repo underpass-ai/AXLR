@@ -158,12 +158,23 @@ func appendNew(out []string, values ...string) []string {
 	return out
 }
 
-// deniedBy reports a deny pattern that matches one of the spellings, as
-// written or, over a path, clean: "./src/**" forbids "src/x" as well.
+// deniedBy reports a deny pattern that matches one of the spellings. Over
+// a path, a pattern is also read without its leading "./" ("./src/**"
+// forbids "src/x"), and never cleaned further: a rule that refuses a
+// spelling, such as "**/./**", "**/." or "**//**", must keep matching that
+// spelling and nothing else. The pattern was once cleaned whole, and
+// "**/./**" read as "**/**" forbade every write of the dev team (30
+// November 2026, between #274 and its fix).
 func (a policySpelling) deniedBy(pattern string) bool {
 	patterns := []string{pattern}
 	if a.path {
-		patterns = appendNew(patterns, path.Clean(filepath.ToSlash(pattern)))
+		trimmed := filepath.ToSlash(pattern)
+		for strings.HasPrefix(trimmed, "./") {
+			trimmed = trimmed[2:]
+		}
+		if trimmed != "" {
+			patterns = appendNew(patterns, trimmed)
+		}
 	}
 	for _, spelling := range a.texts {
 		for _, candidate := range patterns {
