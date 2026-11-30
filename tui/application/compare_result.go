@@ -8,4 +8,8 @@ type CompareResult struct {
 	Declared  []MemoryRelation
 	Proposals []MemoryRelation
 	Facts     map[string]int
+	// Summary is KMP's own count of what it related; Partial is true when
+	// pages were left unread, so the panel does not conclude from a part.
+	Summary string
+	Partial bool
 }
