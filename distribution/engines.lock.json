@@ -7,9 +7,9 @@
       "linux/arm64": {"url": "https://github.com/underpass-ai/kmp/releases/download/v1.0.0/kmp-mcp-v1.0.0-aarch64-unknown-linux-gnu", "sha256": "c79b0d62ec4363dd18317dc07548a4ad4076d1726e54f182a4ee1d54568222c9"}
     },
     "made": {
-      "version": "v0.12.0",
-      "linux/amd64": {"url": "https://github.com/underpass-ai/made/releases/download/v0.12.0/made-mcp-v0.12.0-x86_64-unknown-linux-gnu", "sha256": "366361fc4e391c6466a88b82d6cb1b538be8a73c0e288ef06f06f17c601a7166"},
-      "linux/arm64": {"url": "https://github.com/underpass-ai/made/releases/download/v0.12.0/made-mcp-v0.12.0-aarch64-unknown-linux-gnu", "sha256": "c5d9bebb4b9335aa419240de34410c5407c6e931147c4c9a17015dee77141b5c"}
+      "version": "v0.12.1",
+      "linux/amd64": {"url": "https://github.com/underpass-ai/made/releases/download/v0.12.1/made-mcp-v0.12.1-x86_64-unknown-linux-gnu", "sha256": "460e9c2ca05823a44585d356fda3133915eb7211c59d4c87512287c0b5852019"},
+      "linux/arm64": {"url": "https://github.com/underpass-ai/made/releases/download/v0.12.1/made-mcp-v0.12.1-aarch64-unknown-linux-gnu", "sha256": "0f7c141f0cf459fd478a0f970b8b1a018919b212e60fae9da67bf3b89f9fe924"}
     }
   }
 }
