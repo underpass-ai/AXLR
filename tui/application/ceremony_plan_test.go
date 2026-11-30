@@ -447,3 +447,16 @@ func TestPlanRefusesADirectoryInATasksScope(t *testing.T) {
 		t.Fatalf("a plan with a directory in scope must repeat decompose: %v", report)
 	}
 }
+
+// Issue #300: a directory in a task's protect list is a defect decompose
+// reports, as in scope; it never reaches the task's start.
+func TestPlanRefusesADirectoryInATasksProtect(t *testing.T) {
+	d, _, _, _, s := planDriver(t)
+	d.Files = directoryFiles{fakeFiles: d.Files.(*fakeFiles), dirs: map[string]bool{".git": true}}
+	withDirectory := strings.Replace(goodTasks, `"scope":["lines.go","lines_test.go"]`, `"scope":["lines.go","lines_test.go"],"protect":["textstat.go",".git"]`, 1)
+	report := step(t, d, &s, planArgs(t, withDirectory))
+	text, _ := json.Marshal(report["defects"])
+	if !strings.Contains(string(text), `task linecount: protected path \".git\" is a directory`) || report["next_step"] != "decompose" {
+		t.Fatalf("a directory in protect must be a defect: %s %v", text, report)
+	}
+}

@@ -181,11 +181,23 @@ func (d *CeremonyDriver) verifyPlanBeforeCommands(ctx context.Context, slug stri
 			defect("task %s: protect lists %d files (at most %d)", task.ID, len(task.Protect), maxTaskProtect)
 		}
 		for _, raw := range task.Protect {
-			if clean, ok := workspacePath(raw); ok {
-				t.Protect = append(t.Protect, clean)
-			} else {
+			clean, ok := workspacePath(raw)
+			if !ok {
 				defect("task %s: protected path %q is outside the workspace", task.ID, raw)
+				continue
 			}
+			// A task's start reads each protected file: a directory is a
+			// defect the model corrects, as in scope (until 30 November
+			// 2026 protect ".git" sank the approved plan at its first
+			// task, issue #300). .git is the console's own to keep: a
+			// task never writes there.
+			if _, _, err := d.Files.Read(ctx, clean, 1); errors.Is(err, ErrNotFile) {
+				defect("task %s: protected path %q is a directory; list the files the task must not change (.git needs no entry)", task.ID, raw)
+				continue
+			} else if err != nil && !errors.Is(err, ErrNotText) {
+				return v, err
+			}
+			t.Protect = append(t.Protect, clean)
 		}
 		if len(task.Context) > maxTaskCitations {
 			defect("task %s: context cites %d places (at most %d)", task.ID, len(task.Context), maxTaskCitations)

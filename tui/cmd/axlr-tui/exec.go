@@ -422,10 +422,10 @@ func execLoop(ctx context.Context, first execStep, start application.StartTurnUs
 	}
 	result := domain.NewExecutionResult(session, err)
 	if result.Status == domain.ExecutionCompleted {
-		if unfinished := backgroundWorkOf(ctx); unfinished != "" {
-			// Work the console runs in its background ends with this
-			// process: the run did not do it (issue #292).
-			result.Status, result.Error = domain.ExecutionInterrupted, unfinished
+		if status, why := backgroundWorkOf(ctx); status != "" {
+			// The plans the run started did not do their work, cut off
+			// with this process or ended short (issue #292).
+			result.Status, result.Error = status, why
 		}
 	}
 	if refused := judgeOf(ctx).Refused(); refused != nil {

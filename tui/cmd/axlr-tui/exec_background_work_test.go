@@ -13,9 +13,18 @@ import (
 	"github.com/underpass-ai/AXLR/tui/domain"
 )
 
-type plansRunning []string
+// plansRunning is a fake plan runner: the plans still running, the ones
+// it started and their records.
+type plansRunning struct {
+	unfinished, started []string
+	records             []domain.PlanRecord
+}
 
-func (p plansRunning) Unfinished() []string { return p }
+func (p plansRunning) Unfinished() []string { return p.unfinished }
+func (p plansRunning) Started() []string    { return p.started }
+func (p plansRunning) Records(context.Context) ([]domain.PlanRecord, error) {
+	return p.records, nil
+}
 
 type answerModel struct{}
 
@@ -30,13 +39,19 @@ func (noTools) Snapshot(context.Context) ([]domain.AvailableTool, error) { retur
 // Issue #292: a run that leaves an approved plan to the console's
 // background, which ends with --exec, does not say completed.
 func TestExecDoesNotCompleteWhileItsPlanRunsInTheBackground(t *testing.T) {
+	partial := domain.PlanRecord{ID: "add-sub-mul", Status: domain.PlanPartial, Tasks: []domain.PlanTask{{ID: "add-eg-negate", Status: domain.TaskBlocked, Reason: "start: read .git: read requires a regular file"}, {ID: "write-test", Status: domain.TaskSkipped, Reason: "depends on add-eg-negate"}}}
+	done := domain.PlanRecord{ID: "add-sub-mul", Status: domain.PlanDone}
 	for name, tc := range map[string]struct {
 		plans  plansRunning
 		status string
 		code   int
+		says   string
 	}{
-		"plan left to the background": {plansRunning{"add-sub-mul"}, "interrupted", execFailed},
-		"no background work":          {nil, "completed", execCompleted},
+		"plan left to the background": {plansRunning{unfinished: []string{"add-sub-mul"}, started: []string{"add-sub-mul"}}, "interrupted", execFailed, "add-sub-mul is approved"},
+		// Issue #292, reopened: the plan ended partial before the result.
+		"plan ended partial": {plansRunning{started: []string{"add-sub-mul"}, records: []domain.PlanRecord{partial}}, "failed", execFailed, "plan add-sub-mul ended partial: add-eg-negate blocked (start: read .git"},
+		"plan done":          {plansRunning{started: []string{"add-sub-mul"}, records: []domain.PlanRecord{done}}, "completed", execCompleted, ""},
+		"no background work": {plansRunning{}, "completed", execCompleted, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			store, err := storage.New(t.TempDir())
@@ -64,7 +79,7 @@ func TestExecDoesNotCompleteWhileItsPlanRunsInTheBackground(t *testing.T) {
 					_ = json.Unmarshal([]byte(line), &result)
 				}
 			}
-			if code != tc.code || result.Result.Status != tc.status || (tc.plans != nil) != strings.Contains(result.Result.Error, "add-sub-mul") {
+			if code != tc.code || result.Result.Status != tc.status || !strings.Contains(result.Result.Error, tc.says) || (tc.says == "") != (result.Result.Error == "") {
 				t.Fatalf("code %d result %+v stderr %s", code, result.Result, stderr.String())
 			}
 		})
