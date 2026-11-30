@@ -119,11 +119,17 @@ func (d *CeremonyDriver) genericStepDone(ctx context.Context, s domain.Session, 
 	}
 	delete(output, WhyArgument)
 	report := map[string]any{"step": run.Step, "iteration": run.Iteration}
-	d.report(ctx, s, &run, "finished", "step")
-	if err := d.Engine.Complete(ctx, run.Instance, run.Step, run.Fence, output); err != nil {
-		return refuse(fmt.Sprintf("complete %s: %v; correct the fields and hand the step back again", run.Step, bounded(err.Error(), 400))), nil
+	if run.WaitsOutside() {
+		// The step was handed back already: read MADE again, and go on
+		// from what it enables now (a guard the person decided).
+		report["waited_in"] = run.Generic.Waiting
+	} else {
+		d.report(ctx, s, &run, "finished", "step")
+		if err := d.Engine.Complete(ctx, run.Instance, run.Step, run.Fence, output); err != nil {
+			return refuse(fmt.Sprintf("complete %s: %v; correct the fields and hand the step back again", run.Step, bounded(err.Error(), 400))), nil
+		}
+		run.Fence = ""
 	}
-	run.Fence = ""
 	view, err := d.Engine.Inspect(ctx, run.Instance)
 	if err != nil {
 		return StepResult{}, fmt.Errorf("inspect %s: %w", run.Instance, err)
@@ -160,10 +166,19 @@ func (d *CeremonyDriver) genericStepDone(ctx context.Context, s domain.Session, 
 	if len(view.Claimable) == 0 {
 		// Nothing to claim and no transition: the definition waits for
 		// something the console does not drive (a human guard, a server
-		// step). The run stays live for the person to decide.
-		report["instruction"] = "The orchestrator enables no transition and offers no step to claim in state " + view.State + ": the ceremony waits for something outside this console (a guard, a server-owned step). Tell the user; they can wait, decide in the orchestrator, or /stop-ceremony."
+		// step). The run stays live, with no step open, for the person to
+		// decide; the next hand-back reads MADE again.
+		generic := *run.Generic
+		generic.Waiting = view.State
+		run.Generic = &generic
+		report["instruction"] = "The orchestrator enables no transition and offers no step to claim in state " + view.State + ": the ceremony waits for something outside this console (a guard, a server-owned step). Tell the user and end your turn; once they have decided it in the orchestrator (a human guard is approved from their own terminal, made-approve.sh), call axlr_step_done with {} to continue; or /stop-ceremony."
 		d.observe(run, view.State, report, false, true)
 		return accept(report, &run), nil
+	}
+	if run.Generic != nil && run.Generic.Waiting != "" {
+		generic := *run.Generic
+		generic.Waiting = ""
+		run.Generic = &generic
 	}
 	next := view.Claimable[0]
 	if next == run.Step {

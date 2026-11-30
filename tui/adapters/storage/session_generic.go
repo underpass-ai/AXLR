@@ -5,4 +5,5 @@ package storage
 type sessionGeneric struct {
 	Prompts  map[string]string `json:"prompts"`
 	Terminal []string          `json:"terminal,omitempty"`
+	Waiting  string            `json:"waiting,omitempty"`
 }

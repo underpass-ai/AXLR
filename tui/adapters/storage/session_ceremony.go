@@ -78,7 +78,7 @@ func (s *SessionStore) readCeremony(id domain.SessionID) *domain.CeremonyRun {
 	}
 	run := domain.CeremonyRun{Definition: record.Definition, Version: record.Release, Instance: record.Instance, Step: record.Step, Iteration: record.Iteration, Fence: record.Fence, Check: domain.CheckCommand{Program: record.Program, Args: record.Args}, About: record.About, Memory: record.Memory, BudgetBase: record.BudgetBase, Reminded: record.Reminded, LimitStep: record.LimitStep, LimitResumes: record.LimitResumes, Compact: record.Compact, StepCall: record.StepCall, Model: record.Model, OperationID: record.OperationID, ClaimAttempt: record.ClaimAttempt, Reports: record.Reports}
 	if record.Generic != nil {
-		run.Generic = &domain.GenericRun{Prompts: record.Generic.Prompts, Terminal: record.Generic.Terminal}
+		run.Generic = &domain.GenericRun{Prompts: record.Generic.Prompts, Terminal: record.Generic.Terminal, Waiting: record.Generic.Waiting}
 	}
 	for _, command := range record.Approved {
 		run.Approved = append(run.Approved, domain.CheckCommand{Program: command.Program, Args: command.Args})
@@ -113,7 +113,7 @@ func (s *SessionStore) writeCeremony(id domain.SessionID, run *domain.CeremonyRu
 	}
 	record := sessionCeremony{Version: sessionCeremonyVersion, Definition: run.Definition, Release: run.Version, Instance: run.Instance, Step: run.Step, Iteration: run.Iteration, Fence: run.Fence, Program: run.Check.Program, Args: run.Check.Args, About: run.About, Memory: run.Memory, BudgetBase: run.BudgetBase, Reminded: run.Reminded, LimitStep: run.LimitStep, LimitResumes: run.LimitResumes, Compact: run.Compact, StepCall: run.StepCall, Model: run.Model, OperationID: run.OperationID, ClaimAttempt: run.ClaimAttempt, Reports: run.Reports}
 	if run.Generic != nil {
-		record.Generic = &sessionGeneric{Prompts: run.Generic.Prompts, Terminal: run.Generic.Terminal}
+		record.Generic = &sessionGeneric{Prompts: run.Generic.Prompts, Terminal: run.Generic.Terminal, Waiting: run.Generic.Waiting}
 	}
 	for _, command := range run.Approved {
 		record.Approved = append(record.Approved, sessionCheck{Program: command.Program, Args: command.Args})
