@@ -2,6 +2,12 @@
 
 Every release of AXLR, newest first. Tags follow [semantic versioning](https://semver.org/) at 0.x: a minor version may change behaviour, and each such change is listed under **Changed (breaking)** with what to do. The [deprecation policy](docs/product.md#deprecation-policy) says how much notice a change gets. GitHub writes each release's notes from its merged pull requests; this file is the curated record.
 
+## 0.20.17 — 2026-11-30
+
+### Fixed
+- When TypeSafe refuses Jev for good (HTTP 401, 402 or 403), the console stops asking Jev for the rest of the launch and says so once; under `--exec` the notice goes to stderr and to the result's new `warnings` field (#298).
+- `axlr_recall` history reads newest first, also with `since`; every entry carries its time, and a longer history answers `partial` with a `continuation` (#297).
+
 ## 0.20.16 — 2026-11-30
 
 ### Security
