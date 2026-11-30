@@ -12,7 +12,19 @@ func policyVerdict(s domain.Session, tool domain.AvailableTool, arguments root.J
 	if !has {
 		return domain.PolicyAllow, ""
 	}
-	return policy.Judge(tool, arguments)
+	verdict, reason := policy.Judge(tool, arguments)
+	if verdict == domain.PolicyForbid || tool.Identity.Kind != domain.ToolKindLocal || tool.Identity.LocalOperation != "exec" {
+		return verdict, reason
+	}
+	// A tolerant session runs a command line sent as the program split
+	// (normalizeExec): the policy judges that command too, so "git status"
+	// as the program is git to a deny rule (issue #263).
+	if normalized, changed := normalizeExec(arguments); changed {
+		if split, why := policy.Judge(tool, normalized); split == domain.PolicyForbid {
+			return split, why
+		}
+	}
+	return verdict, reason
 }
 
 // policyRefusal is the PolicyDenial of a call the session's policy forbids.
