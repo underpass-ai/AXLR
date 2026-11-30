@@ -182,7 +182,7 @@ func (s *SessionStore) Save(ctx context.Context, session domain.Session) error {
 		return e
 	}
 	exported := session.Export()
-	if e = s.writeExecution(exported.ID, executionParts{account: exported.Budget, correlation: exported.Correlation, sandbox: exported.Sandbox, skills: exported.Skills, routing: exported.Routing}); e != nil {
+	if e = s.writeExecution(exported.ID, executionParts{account: exported.Budget, correlation: exported.Correlation, sandbox: exported.Sandbox, skills: exported.Skills, routing: exported.Routing, lastingFailure: exported.LastingFailure}); e != nil {
 		return e
 	}
 	dir, e := os.Open(s.dir)
@@ -290,6 +290,9 @@ func (s *SessionStore) read(id domain.SessionID) (domain.Session, error) {
 		if e = session.SetRouting(*parts.routing); e != nil {
 			return domain.Session{}, e
 		}
+	}
+	if parts.lastingFailure != "" {
+		session.FailLasting(parts.lastingFailure)
 	}
 	return session, nil
 }
