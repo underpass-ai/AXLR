@@ -172,23 +172,39 @@ func memoryCompareContent(result application.CompareResult, theme Theme) string 
 		abouts = append(abouts, fmt.Sprintf("%s (%s)", about, theme.Tn("memory.entries", result.Facts[about], result.Facts[about])))
 	}
 	fmt.Fprintf(&b, "%s %s\n", theme.T("memory.compared"), strings.Join(abouts, " · "))
-	if len(result.Declared) == 0 && len(result.Proposals) == 0 {
+	if result.Summary != "" {
+		// KMP's own count of what it related, whatever the pages read.
+		fmt.Fprintf(&b, "%s %s\n", theme.T("memory.kmpSummary"), singleLine(result.Summary))
+	}
+	if result.Partial {
+		b.WriteString("\n" + theme.T("memory.partial") + "\n")
+	} else if len(result.Declared) == 0 && len(result.Proposals) == 0 {
 		b.WriteString("\n" + theme.T("memory.noRelations") + "\n")
 	}
 	if len(result.Declared) > 0 {
 		b.WriteString("\n" + theme.T("memory.declared") + "\n")
-		for _, relation := range result.Declared {
-			writeRelation(&b, relation)
-		}
+		writeRelations(&b, result.Declared, theme)
 	}
 	if len(result.Proposals) > 0 {
 		b.WriteString("\n" + theme.T("memory.proposals") + "\n")
-		for _, relation := range result.Proposals {
-			writeRelation(&b, relation)
-		}
+		writeRelations(&b, result.Proposals, theme)
 	}
 	b.WriteString("\n" + theme.T("memory.readOnly"))
 	return b.String()
+}
+
+// maxShownRelations bounds each list of the panel: a reading of hundreds
+// of coordinate relations says how many it left out.
+const maxShownRelations = 40
+
+func writeRelations(b *strings.Builder, relations []application.MemoryRelation, theme Theme) {
+	for i, relation := range relations {
+		if i == maxShownRelations {
+			b.WriteString(theme.Tf("memory.moreRelations", len(relations)-i) + "\n")
+			return
+		}
+		writeRelation(b, relation)
+	}
 }
 
 func writeRelation(b *strings.Builder, relation application.MemoryRelation) {

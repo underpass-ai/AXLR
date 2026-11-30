@@ -10,8 +10,12 @@ import (
 	"github.com/underpass-ai/AXLR/tui/application"
 )
 
-// compareBytes is the kmp_relate budget: the console compacts the packet.
-const compareBytes = 9000
+// compareBytes is the kmp_relate budget of one page: the console compacts
+// the packet. comparePages bounds how many pages it follows.
+const (
+	compareBytes = 9000
+	comparePages = 12
+)
 
 var _ application.MemoryComparePort = Memory{}
 
@@ -34,23 +38,45 @@ func (m Memory) Compare(ctx context.Context, request application.CompareRequest)
 		return application.CompareResult{}, errors.New("/memory compare needs at least one other about")
 	}
 	arguments := map[string]any{"about": about, "dimensions": map[string]any{"scope": "abouts", "abouts": abouts}, "budget": map[string]any{"max_bytes": compareBytes}}
-	result, err := callPlugin(ctx, m.Tools, "kmp", "kmp_relate", arguments)
-	if err != nil {
-		var refused *refusal
-		if errors.As(err, &refused) {
-			return application.CompareResult{}, fmt.Errorf("KMP refused the comparison (%s): %s", refused.Code, bounded(refused.Message, 400))
+	out := application.CompareResult{Abouts: abouts, Facts: map[string]int{}}
+	// kmp_relate pages its packet (facts, then declared, coordinate,
+	// tensions and proposed): the console follows next_cursor, up to
+	// comparePages, and says when it stopped short. Until 30 November 2026
+	// it read the first page alone, which held only facts, and said KMP
+	// declared nothing (issue #270).
+	for page := 0; ; page++ {
+		result, err := callPlugin(ctx, m.Tools, "kmp", "kmp_relate", arguments)
+		if err != nil {
+			var refused *refusal
+			if errors.As(err, &refused) {
+				return application.CompareResult{}, fmt.Errorf("KMP refused the comparison (%s): %s", refused.Code, bounded(refused.Message, 400))
+			}
+			return application.CompareResult{}, err
 		}
-		return application.CompareResult{}, err
-	}
-	out := application.CompareResult{Abouts: abouts, Facts: map[string]int{}, Declared: relationsOf(result["declared"]), Proposals: relationsOf(result["coordinate"])}
-	facts, _ := result["facts"].([]any)
-	for _, raw := range facts {
-		fact, _ := raw.(map[string]any)
-		if name, _ := fact["about"].(string); name != "" {
-			out.Facts[name]++
+		if summary, _ := result["summary"].(string); out.Summary == "" {
+			out.Summary = bounded(summary, 400)
 		}
+		out.Declared = append(out.Declared, relationsOf(result["declared"])...)
+		out.Proposals = append(out.Proposals, relationsOf(result["coordinate"])...)
+		facts, _ := result["facts"].([]any)
+		for _, raw := range facts {
+			fact, _ := raw.(map[string]any)
+			if name, _ := fact["about"].(string); name != "" {
+				out.Facts[name]++
+			}
+		}
+		paging, _ := result["page"].(map[string]any)
+		more, _ := paging["has_more"].(bool)
+		cursor, _ := paging["next_cursor"].(string)
+		if !more || cursor == "" {
+			return out, nil
+		}
+		if page+1 >= comparePages {
+			out.Partial = true
+			return out, nil
+		}
+		arguments["page"] = map[string]any{"cursor": cursor}
 	}
-	return out, nil
 }
 
 // relationsOf reads kmp_relate's declared relations and coordinate
