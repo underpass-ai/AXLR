@@ -1320,6 +1320,11 @@ func engineFacts(kmp kmpStore, hasKMP bool, host application.HostIdentity, hasMA
 			{Key: "mcp.identity", Value: host.Owner},
 			{Key: "mcp.grant", Value: madesetup.WorkGrantFor(host.Owner)},
 		}
+		if host.Owner == "" {
+			// The entry's trusted host is no work identity: there is no
+			// grant to name, and the person reads why and what to do.
+			facts["made"] = []terminal.EngineFact{{Key: "mcp.identity", ValueKey: "mcp.identityNone"}}
+		}
 	}
 	return facts
 }

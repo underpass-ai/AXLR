@@ -75,7 +75,7 @@ func (p *Preparer) Prepare(ctx context.Context) (application.OrchestratorPrepara
 		digest := sha256.Sum256([]byte(p.ConfigPath))
 		work = "axlr-work-" + hex.EncodeToString(digest[:8])
 	case !isWorkIdentity(configured):
-		result.Status, result.Detail = "unsupported", "the MADE entry sets an explicit trusted host; issue the grant as that operator"
+		result.Status, result.Detail = "unsupported", ExplicitHostDetail(configured)
 		return result, nil
 	}
 	result.WorkIdentity = work
@@ -204,6 +204,13 @@ func (p *Preparer) call(ctx context.Context, s mcpclient.Server, tool string, ar
 
 // isWorkIdentity recognises identities this setup or the documented manual
 // setup created; any other value is an operator's trusted host.
+// ExplicitHostDetail says why the console cannot prepare a MADE entry
+// whose trusted host is no work identity, and how to fix it: pressing P
+// cannot, since the grant is that operator's to issue.
+func ExplicitHostDetail(configured string) string {
+	return "the MADE entry sets MADE_AUTH_TRUSTED_HOST_ID " + configured + ", which is no AXLR work identity (axlr-work-… or …-axlr-work): remove it from the entry in mcp.json and the console derives and grants its own at the next launch, set a work identity, or issue the grant as that operator"
+}
+
 func isWorkIdentity(id string) bool {
 	return strings.HasPrefix(id, "axlr-work-") || strings.HasSuffix(id, "-axlr-work")
 }

@@ -9,7 +9,8 @@ import (
 	"path/filepath"
 )
 
-// Counter counts a store's memories under an about.
+// Counter counts a store's writes (KMP events) under an about: one write
+// may carry many memories, and closing one is a write too.
 type Counter struct{ CLI CLI }
 
 // Count is how many events a store holds under an about, read with

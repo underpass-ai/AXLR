@@ -167,11 +167,11 @@ func TestStartupLineSaysHowMuchTheStoreHolds(t *testing.T) {
 		t.Fatal(store.memoriesLine())
 	}
 	store.Memories = 1
-	if store.memoriesLine() != "; 1 memory for project:X" {
+	if store.memoriesLine() != "; 1 memory write for project:X" {
 		t.Fatal(store.memoriesLine())
 	}
 	store.Memories = 12
-	if store.memoriesLine() != "; 12 memories for project:X" {
+	if store.memoriesLine() != "; 12 memory writes for project:X" {
 		t.Fatal(store.memoriesLine())
 	}
 }
@@ -233,7 +233,7 @@ func TestALaunchUnderATeamsPolicyNamesItsMembersAbout(t *testing.T) {
 	if store.About != "project:qa.qa-jefe" || asked != "project:qa.qa-jefe" || store.Memories != 2 || !store.Counted || store.FromRoot {
 		t.Fatalf("%+v (asked %q)", store, asked)
 	}
-	if line := store.memoriesLine(); line != "; 2 memories for project:qa.qa-jefe" {
+	if line := store.memoriesLine(); line != "; 2 memory writes for project:qa.qa-jefe" {
 		t.Fatalf("line %q", line)
 	}
 	// Nothing under the about yet is a new project, not the old count.

@@ -35,6 +35,10 @@ func prepareSessionDefinition(ctx context.Context, engine application.CeremonyEn
 	if len(result.Published) > 0 {
 		return "session ceremony: published " + strings.Join(result.Published, ", ")
 	}
+	if result.Status == "unsupported" || result.Status == "remote" {
+		// P cannot prepare these: say what can (issue #278).
+		return fmt.Sprintf("session ceremony: preparation %s, axlr_session still missing: %s", result.Status, result.Detail)
+	}
 	return fmt.Sprintf("session ceremony: preparation %s, axlr_session still missing: open /mcp, select MADE and press p", result.Status)
 }
 
@@ -78,8 +82,12 @@ func ensureWorkGrant(ctx context.Context, preparer application.OrchestratorPrepa
 		return ""
 	}
 	result, err := preparer.Prepare(ctx)
+	name := "MADE work grant " + grant
+	if grant == "" {
+		name = "MADE work grant"
+	}
 	if err != nil {
-		return "MADE work grant " + grant + ": " + err.Error()
+		return name + ": " + err.Error()
 	}
 	switch result.Status {
 	case "ready", "granted", "remote", "unsupported":
@@ -87,7 +95,7 @@ func ensureWorkGrant(ctx context.Context, preparer application.OrchestratorPrepa
 		// this console at any start: the marker remembers that too.
 		_ = os.MkdirAll(filepath.Dir(marker), 0o700)
 		_ = os.WriteFile(marker, []byte(grant+"\n"), 0o600)
-		return "MADE work grant " + grant + " " + strings.TrimSpace(result.Status+" "+result.Detail)
+		return name + " " + strings.TrimSpace(result.Status+" "+result.Detail)
 	}
-	return "MADE work grant " + grant + ": " + result.Status + " " + result.Detail
+	return name + ": " + result.Status + " " + result.Detail
 }
