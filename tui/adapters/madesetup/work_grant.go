@@ -16,8 +16,14 @@ const WorkGrantID = "axlr-default-work-v3"
 // grantID is the id of family's grant for grantee: the family and eight hex
 // digits of the grantee's digest, so a conflict from MADE can only mean the
 // family's actions changed under the same version.
-// WorkGrantFor is the grant id the console issues to one work identity.
+// WorkGrantFor is the grant id the console issues to one work identity;
+// "" without one, when the MADE entry sets a trusted host that is no work
+// identity (until 30 November 2026 /mcp showed axlr-default-work-v3-
+// e3b0c442, the digest of an empty identity, issue #278).
 func WorkGrantFor(identity string) string {
+	if identity == "" {
+		return ""
+	}
 	return grantID(WorkGrantID, identity)
 }
 

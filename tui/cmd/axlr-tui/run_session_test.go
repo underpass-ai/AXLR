@@ -70,6 +70,12 @@ func TestPrepareSessionDefinitionPublishesOnlyWhenMissing(t *testing.T) {
 	if line := prepareSessionDefinition(context.Background(), missing, preparer); !strings.Contains(line, "press p") {
 		t.Fatalf("%q", line)
 	}
+	// P cannot prepare an operator-owned entry: the line says what can
+	// (issue #278).
+	preparer.result.Status, preparer.result.Detail = "unsupported", "the MADE entry sets MADE_AUTH_TRUSTED_HOST_ID x, which is no AXLR work identity: remove it"
+	if line := prepareSessionDefinition(context.Background(), missing, preparer); strings.Contains(line, "press p") || !strings.Contains(line, "remove it") {
+		t.Fatalf("%q", line)
+	}
 	preparer.err = errors.New("grant conflict")
 	if line := prepareSessionDefinition(context.Background(), missing, preparer); !strings.Contains(line, "grant conflict") {
 		t.Fatalf("%q", line)

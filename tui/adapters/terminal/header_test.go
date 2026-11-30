@@ -103,7 +103,7 @@ func TestHeaderShowsTheAboutTheMemoriesAndTheInstance(t *testing.T) {
 	s := domain.SessionState{ID: "0123456789abcdef0123456789abcdef", Workspace: "/home/me/AXLR", Model: "anthropic/claude-haiku-5.5", Instance: &domain.SessionInstance{Instance: "axlr-session-0123"}}
 	theme := Theme{Monochrome: true}
 	view := ansi.Strip(Header{State: s, About: "project:AXLR", Memories: 12, MemoriesKnown: true}.View(160, theme))
-	for _, want := range []string{"project:AXLR", "12 memories", "MADE instance open"} {
+	for _, want := range []string{"project:AXLR", "12 memory writes", "MADE instance open"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("header lacks %q: %s", want, view)
 		}
@@ -113,7 +113,7 @@ func TestHeaderShowsTheAboutTheMemoriesAndTheInstance(t *testing.T) {
 		t.Fatalf("header: %s", fresh)
 	}
 	narrow := ansi.Strip(Header{State: s, About: "project:AXLR", Memories: 12, MemoriesKnown: true}.View(60, theme))
-	if strings.Contains(narrow, "12 memories") || !strings.Contains(narrow, "claude-haiku-5.5") {
+	if strings.Contains(narrow, "12 memory writes") || !strings.Contains(narrow, "claude-haiku-5.5") {
 		t.Fatalf("narrow header kept the memory segment: %s", narrow)
 	}
 }

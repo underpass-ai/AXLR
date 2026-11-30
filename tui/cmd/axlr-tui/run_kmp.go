@@ -140,8 +140,11 @@ func (s *kmpStore) asMemberOf(ctx context.Context, team domain.MemoryTeam, works
 	}
 }
 
-// memoriesLine is the startup line's tail: how much the store holds
-// under the about, or that the project is new (decision J2).
+// memoriesLine is the startup line's tail: how many writes the store
+// holds under the about, or that the project is new (decision J2). KMP
+// 1.0 lists events per about, and one write may carry many memories, so
+// the count says writes: until 30 November 2026 it said memories, and 222
+// memories written in 13 calls read "13 memories" (issues #277, #279).
 func (s kmpStore) memoriesLine() string {
 	switch {
 	case !s.Counted:
@@ -149,9 +152,9 @@ func (s kmpStore) memoriesLine() string {
 	case s.Memories == 0:
 		return "; new project, nothing recorded yet"
 	case s.Memories == 1:
-		return fmt.Sprintf("; 1 memory for %s", s.About)
+		return fmt.Sprintf("; 1 memory write for %s", s.About)
 	}
-	return fmt.Sprintf("; %d memories for %s", s.Memories, s.About)
+	return fmt.Sprintf("; %d memory writes for %s", s.Memories, s.About)
 }
 
 // userAbout is the person's memory about, user:<login name> (decision F6
