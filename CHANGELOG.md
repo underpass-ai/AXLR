@@ -7,6 +7,8 @@ Every release of AXLR, newest first. Tags follow [semantic versioning](https://s
 ### Fixed
 - When TypeSafe refuses Jev for good (HTTP 401, 402 or 403), the console stops asking Jev for the rest of the launch and says so once; under `--exec` the notice goes to stderr and to the result's new `warnings` field (#298).
 - `axlr_recall` history reads newest first, also with `since`; every entry carries its time, and a longer history answers `partial` with a `continuation` (#297).
+- A run that approves a plan no longer ends `completed` when the plan ended `partial`, `blocked` or `interrupted` during it: it ends `failed` and names every task not done (#292).
+- A directory in a plan task's `protect` list (`.git`) is a defect the planner corrects at decompose, not a task that fails at start (#300).
 
 ## 0.20.16 — 2026-11-30
 
