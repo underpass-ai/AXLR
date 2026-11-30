@@ -13,8 +13,13 @@ import (
 	"unicode/utf8"
 )
 
-// Exporter writes an about of a store as the checkout's bundle.
-type Exporter struct{ CLI CLI }
+// Exporter writes an about of a store as the checkout's bundle. Workspace
+// is the session's: its checkout holds the bundle whichever store the
+// memory is in.
+type Exporter struct {
+	CLI       CLI
+	Workspace string
+}
 
 // Export writes the store's events under one about as the checkout's
 // bundle (/memory save, decision I3 of the lifecycle integration design),
@@ -35,13 +40,21 @@ func (e Exporter) Export(ctx context.Context, selection Selection, about string,
 	if e.CLI.Binary == "" {
 		return "", 0, errNoBinary
 	}
-	if selection.TopLevel == "" {
+	// The bundle belongs to the checkout, whichever store holds the
+	// memory: a store an operator pinned or a program gave (--kmp-store)
+	// has no top level of its own, and until 30 November 2026 /memory save
+	// said "not a git checkout" inside one (issue #269).
+	top := selection.TopLevel
+	if top == "" && e.Workspace != "" {
+		top, _ = GitTopLevel(e.Workspace)
+	}
+	if top == "" {
 		return "", 0, errors.New("the workspace is not a git checkout: the bundle lives at <checkout>/" + BundlePath)
 	}
 	if strings.TrimSpace(about) == "" {
 		return "", 0, errors.New("an about is required")
 	}
-	bundle := filepath.Join(selection.TopLevel, filepath.FromSlash(BundlePath))
+	bundle := filepath.Join(top, filepath.FromSlash(BundlePath))
 	if err := os.MkdirAll(filepath.Dir(bundle), 0o755); err != nil {
 		return "", 0, err
 	}

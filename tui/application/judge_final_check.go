@@ -53,8 +53,12 @@ func checkFinalAnswer(ctx context.Context, s *domain.Session, u ContinueTurnUseC
 	if start < 0 {
 		return false, nil
 	}
+	// Jev's doubt marks a check that returned the answer; the memory
+	// reminder, which follows the check in the loop, marks one that passed
+	// it: until 30 November 2026 a passed check left no mark, and the
+	// reminder's reply was judged as the answer (issue #272).
 	for _, message := range messages[start+1:] {
-		if message.Role == root.RoleUser && strings.HasPrefix(string(message.Content), jevFinalPrefix) {
+		if message.Role == root.RoleUser && (strings.HasPrefix(string(message.Content), jevFinalPrefix) || strings.HasPrefix(string(message.Content), MemoryReminderPrefix)) {
 			return false, nil
 		}
 	}
