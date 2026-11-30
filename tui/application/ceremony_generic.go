@@ -140,6 +140,13 @@ func (d *CeremonyDriver) genericStepDone(ctx context.Context, s domain.Session, 
 			report["other_triggers"] = view.Enabled[1:]
 		}
 		state, err := d.Engine.Transition(ctx, run.Instance, trigger)
+		if err != nil && run.WaitsOutside() {
+			// The ceremony keeps waiting: what refused the move (a role,
+			// a guard decided otherwise) is the person's to read.
+			report["state"], report["instruction"] = run.Generic.Waiting, "The orchestrator refused transition "+trigger+": "+bounded(err.Error(), 300)+". The ceremony still waits; tell the user and end your turn."
+			d.observe(run, run.Generic.Waiting, report, false, true)
+			return accept(report, &run), nil
+		}
 		if err != nil {
 			return StepResult{}, fmt.Errorf("transition %s: %w", trigger, err)
 		}

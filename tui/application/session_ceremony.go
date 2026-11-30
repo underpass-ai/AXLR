@@ -445,7 +445,10 @@ func (c *SessionCeremony) SweepAbandoned(ctx context.Context, store SessionListe
 			continue // held by a live console, or unreadable: not ours to end
 		}
 		instance, has := session.Instance()
-		if has && instance.Instance != "" && !instance.Closed {
+		if has && instance.Instance != "" && !instance.Closed && !waitsForDecision(session) {
+			// A turn stopped at a card is not abandoned: the --decide that
+			// ends it writes its record (issue #261; the next task of the
+			// same bot's workspace swept it until 30 November 2026).
 			if err := c.Abandon(ctx, &session); err != nil {
 				c.log("session %s abandon: %v", summary.ID, err)
 			} else if closed, _ := session.Instance(); closed.Closed {
