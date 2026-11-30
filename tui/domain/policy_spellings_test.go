@@ -103,7 +103,7 @@ func rawDenies(rule PolicyRule, tool AvailableTool, arguments axlr.JSONValue) bo
 	return rule.matches(PolicyNames(tool), policyArguments(arguments))
 }
 
-var oraclePatterns = []string{"src/**", "src/*", "src", "docs/notes.md", "docs/*.md", "**/notes.md", "**", "*", "?ocs/**", "./src/**", "docs/./notes.md", "src/**/x.py", "git", "g?t", "/usr/bin/*", "*git*", "[\"push\"*", "*push*"}
+var oraclePatterns = []string{"**/./**", "**/.", "**//**", "**/../**", "**/..", "../**", "**/.git/**", "src/**", "src/*", "src", "docs/notes.md", "docs/*.md", "**/notes.md", "**", "*", "?ocs/**", "./src/**", "docs/./notes.md", "src/**/x.py", "git", "g?t", "/usr/bin/*", "*git*", "[\"push\"*", "*push*"}
 
 var oracleValues = []string{"src/x.py", "./src/x.py", "src/./x.py", "src//x.py", "src", "src/", "docs/notes.md", "./docs/notes.md", "docs/./notes.md", "docs//notes.md", "a/docs/notes.md", "", ".", "./", "/abs/src/x.py", "src/a/b/x.py", "git", "/usr/bin/git", "./git", "gitk", "env", "srcx/y"}
 
@@ -144,8 +144,10 @@ func TestPolicyDenyKeepsEveryRawMatch(t *testing.T) {
 }
 
 // The second oracle: every spelling the file tools accept for one path
-// (axlr.NewRelativePath, cleaned as the file adapter joins it) gets the
-// verdict of the clean path, under every pattern.
+// (axlr.NewRelativePath, cleaned as the file adapter joins it) is
+// forbidden wherever the clean path is, under every pattern. A spelling
+// may be forbidden alone: a rule that refuses spellings ("**/./**") does
+// just that.
 func TestPolicyDenyJudgesASpellingAsItsFile(t *testing.T) {
 	read := policyTool(t, "local_read", ToolKindLocal, "read")
 	for _, file := range []string{"src/x.py", "docs/notes.md", "src/a/b/x.py", "notes.md", "srcx/y"} {
@@ -157,7 +159,7 @@ func TestPolicyDenyJudgesASpellingAsItsFile(t *testing.T) {
 				if _, err := axlr.NewRelativePath(spelling); err != nil || path.Clean(spelling) != file {
 					continue // not a spelling of file the tools take
 				}
-				if got, _ := policy.Judge(read, policyArgs(t, `{"path":"`+spelling+`"}`)); got != want {
+				if got, _ := policy.Judge(read, policyArgs(t, `{"path":"`+spelling+`"}`)); want == PolicyForbid && got != PolicyForbid {
 					t.Errorf("pattern %q: %q judged %d, its file %q %d", pattern, spelling, got, file, want)
 				}
 			}
@@ -198,4 +200,28 @@ func FuzzPolicyDenyKeepsRawMatches(f *testing.F) {
 			}
 		}
 	})
+}
+
+// The third oracle: a value already clean, as the tools would resolve it,
+// gets exactly the raw match's verdict: a rule that refuses a spelling
+// ("**/./**", "**/.", "**//**", as the dev team's policy has) never
+// forbids a clean path (on 30 November 2026 the cleaned pattern "**/**"
+// forbade every write of the dev team).
+func TestPolicyDenyLeavesACleanPathAsTheRawMatchJudgedIt(t *testing.T) {
+	write := policyTool(t, "local_write", ToolKindLocal, "write")
+	for _, pattern := range oraclePatterns {
+		rule := PolicyRule{Name: "local_write", Arguments: map[string]string{"path": pattern}}
+		policy := mustPolicy(t, PolicyActWithinPolicy, nil, []PolicyRule{rule})
+		for _, value := range append(oracleValues, "wt/axlr-bots/cmd/run.go", "wt/canary.txt", "docs/notes.md") {
+			if value == "" || path.Clean(value) != value || strings.HasPrefix(value, "/") || strings.HasPrefix(pattern, "./") {
+				continue // not a clean workspace path the file tools take
+			}
+			arguments := policyArgs(t, `{"path":"`+value+`","content":"x"}`)
+			old := rawDenies(rule, write, arguments)
+			verdict, _ := policy.Judge(write, arguments)
+			if (verdict == PolicyForbid) != old {
+				t.Errorf("pattern %q, clean %q: raw denied %v, judge %d", pattern, value, old, verdict)
+			}
+		}
+	}
 }
