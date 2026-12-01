@@ -2,6 +2,12 @@
 
 Every release of AXLR, newest first. Tags follow [semantic versioning](https://semver.org/) at 0.x: a minor version may change behaviour, and each such change is listed under **Changed (breaking)** with what to do. The [deprecation policy](docs/product.md#deprecation-policy) says how much notice a change gets. GitHub writes each release's notes from its merged pull requests; this file is the curated record.
 
+## 0.20.19 — 2026-12-01
+
+### Changed
+- Jev now uses OpenRouter by default; direct TypeSafe access remains available through `jev.provider typesafe` (#305).
+- Updated KMP to v1.1.0 (#306).
+
 ## 0.20.18 — 2026-11-30
 
 ### Changed
