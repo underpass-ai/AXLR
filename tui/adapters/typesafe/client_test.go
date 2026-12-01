@@ -30,9 +30,11 @@ func server(t *testing.T, handler func(w http.ResponseWriter, body map[string]an
 	return srv
 }
 
+// client reaches the fake server as TypeSafe's own API; openRouterClient
+// (client_provider_test.go) as OpenRouter.
 func client(t *testing.T, srv *httptest.Server) *Client {
 	t.Helper()
-	c, err := New(Config{APIKey: "key-never-print", Endpoint: srv.URL})
+	c, err := New(Config{Provider: ProviderTypeSafe, APIKey: "key-never-print", Endpoint: srv.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,13 +44,13 @@ func client(t *testing.T, srv *httptest.Server) *Client {
 func TestJudgeAsksAYesNoQuestion(t *testing.T) {
 	srv := server(t, func(w http.ResponseWriter, body map[string]any) {
 		q := body["questions"].(map[string]any)["q"].(map[string]any)
-		if body["model"] != DefaultModel || body["state"] != "facts" || q["type"] != "noul" || q["instructions"] != "Done?" {
+		if body["model"] != TypeSafe.DefaultModel || body["state"] != "facts" || q["type"] != "noul" || q["instructions"] != "Done?" {
 			t.Errorf("body = %v", body)
 		}
-		_, _ = io.WriteString(w, `{"model":"jev-1.13.0","answers":{"q":{"type":"noul","noul":0.25}},"usage":{"input_tokens":12}}`)
+		_, _ = io.WriteString(w, `{"model":"jev-1.14.0","answers":{"q":{"type":"noul","noul":0.25}},"usage":{"input_tokens":12}}`)
 	})
 	verdict, err := client(t, srv).Judge(context.Background(), application.JudgementQuestion{State: "facts", Question: "Done?"})
-	if err != nil || verdict.Yes == nil || *verdict.Yes != 0.25 || verdict.Model != DefaultModel {
+	if err != nil || verdict.Yes == nil || *verdict.Yes != 0.25 || verdict.Model != TypeSafe.DefaultModel {
 		t.Fatalf("verdict = %+v, %v", verdict, err)
 	}
 }
@@ -60,7 +62,7 @@ func TestJudgeAsksAChoice(t *testing.T) {
 		if q["type"] != "choice" || len(criteria) != 2 {
 			t.Errorf("body = %v", body)
 		}
-		_, _ = io.WriteString(w, `{"model":"jev-1.13.0","answers":{"q":{"type":"choice","choice":"b","probabilities":{"a":0.2,"b":0.8},"confidence":0.7}}}`)
+		_, _ = io.WriteString(w, `{"model":"jev-1.14.0","answers":{"q":{"type":"choice","choice":"b","probabilities":{"a":0.2,"b":0.8},"confidence":0.7}}}`)
 	})
 	verdict, err := client(t, srv).Judge(context.Background(), application.JudgementQuestion{State: "facts", Question: "Which?", Options: []string{"a", "b"}})
 	if err != nil || verdict.Choice != "b" || verdict.Probabilities["b"] != 0.8 || *verdict.Confidence != 0.7 {
@@ -71,11 +73,11 @@ func TestJudgeAsksAChoice(t *testing.T) {
 func TestJudgeRejectsAnswersThatDoNotMatchTheQuestion(t *testing.T) {
 	for name, reply := range map[string]string{
 		"other model":     `{"model":"jev-2","answers":{"q":{"type":"noul","noul":0.5}}}`,
-		"wrong type":      `{"model":"jev-1.13.0","answers":{"q":{"type":"choice","choice":"a"}}}`,
-		"out of range":    `{"model":"jev-1.13.0","answers":{"q":{"type":"noul","noul":1.5}}}`,
-		"missing answer":  `{"model":"jev-1.13.0","answers":{}}`,
+		"wrong type":      `{"model":"jev-1.14.0","answers":{"q":{"type":"choice","choice":"a"}}}`,
+		"out of range":    `{"model":"jev-1.14.0","answers":{"q":{"type":"noul","noul":1.5}}}`,
+		"missing answer":  `{"model":"jev-1.14.0","answers":{}}`,
 		"malformed":       `{"model":`,
-		"extra questions": `{"model":"jev-1.13.0","answers":{"q":{"type":"noul","noul":0.5},"r":{"type":"noul","noul":0.5}}}`,
+		"extra questions": `{"model":"jev-1.14.0","answers":{"q":{"type":"noul","noul":0.5},"r":{"type":"noul","noul":0.5}}}`,
 	} {
 		srv := server(t, func(w http.ResponseWriter, _ map[string]any) { _, _ = io.WriteString(w, reply) })
 		if _, err := client(t, srv).Judge(context.Background(), application.JudgementQuestion{State: "s", Question: "q?"}); err == nil {
@@ -83,7 +85,7 @@ func TestJudgeRejectsAnswersThatDoNotMatchTheQuestion(t *testing.T) {
 		}
 	}
 	srv := server(t, func(w http.ResponseWriter, _ map[string]any) {
-		_, _ = io.WriteString(w, `{"model":"jev-1.13.0","answers":{"q":{"type":"choice","choice":"c","probabilities":{"a":0.5,"b":0.5},"confidence":0.5}}}`)
+		_, _ = io.WriteString(w, `{"model":"jev-1.14.0","answers":{"q":{"type":"choice","choice":"c","probabilities":{"a":0.5,"b":0.5},"confidence":0.5}}}`)
 	})
 	if _, err := client(t, srv).Judge(context.Background(), application.JudgementQuestion{State: "s", Question: "q?", Options: []string{"a", "b"}}); err == nil {
 		t.Error("a choice that was not offered was accepted")
@@ -94,11 +96,11 @@ func TestJudgeRejectsAnswersThatDoNotMatchTheQuestion(t *testing.T) {
 // it read as 0 and passed for an answer covering the option.
 func TestJudgeRefusesANullProbability(t *testing.T) {
 	for name, reply := range map[string]string{
-		"null option":     `{"model":"jev-1.13.0","answers":{"q":{"type":"choice","choice":"a","probabilities":{"a":1,"b":null},"confidence":0.5}}}`,
-		"null choice":     `{"model":"jev-1.13.0","answers":{"q":{"type":"choice","choice":"a","probabilities":{"a":null,"b":0},"confidence":0.5}}}`,
-		"null confidence": `{"model":"jev-1.13.0","answers":{"q":{"type":"choice","choice":"a","probabilities":{"a":1,"b":0},"confidence":null}}}`,
-		"string":          `{"model":"jev-1.13.0","answers":{"q":{"type":"choice","choice":"a","probabilities":{"a":"1","b":0},"confidence":0.5}}}`,
-		"extra option":    `{"model":"jev-1.13.0","answers":{"q":{"type":"choice","choice":"a","probabilities":{"a":1,"c":0},"confidence":0.5}}}`,
+		"null option":     `{"model":"jev-1.14.0","answers":{"q":{"type":"choice","choice":"a","probabilities":{"a":1,"b":null},"confidence":0.5}}}`,
+		"null choice":     `{"model":"jev-1.14.0","answers":{"q":{"type":"choice","choice":"a","probabilities":{"a":null,"b":0},"confidence":0.5}}}`,
+		"null confidence": `{"model":"jev-1.14.0","answers":{"q":{"type":"choice","choice":"a","probabilities":{"a":1,"b":0},"confidence":null}}}`,
+		"string":          `{"model":"jev-1.14.0","answers":{"q":{"type":"choice","choice":"a","probabilities":{"a":"1","b":0},"confidence":0.5}}}`,
+		"extra option":    `{"model":"jev-1.14.0","answers":{"q":{"type":"choice","choice":"a","probabilities":{"a":1,"c":0},"confidence":0.5}}}`,
 	} {
 		srv := server(t, func(w http.ResponseWriter, _ map[string]any) { _, _ = io.WriteString(w, reply) })
 		if _, err := client(t, srv).Judge(context.Background(), application.JudgementQuestion{State: "s", Question: "q?", Options: []string{"a", "b"}}); err == nil {
@@ -115,7 +117,7 @@ func TestJudgeRetriesRateLimitsAndNeverPrintsTheKey(t *testing.T) {
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
-		_, _ = io.WriteString(w, `{"model":"jev-1.13.0","answers":{"q":{"type":"noul","noul":0.9}}}`)
+		_, _ = io.WriteString(w, `{"model":"jev-1.14.0","answers":{"q":{"type":"noul","noul":0.9}}}`)
 	})
 	if _, err := client(t, srv).Judge(context.Background(), application.JudgementQuestion{State: "s", Question: "q?"}); err != nil || calls.Load() != 3 {
 		t.Fatalf("calls=%d err=%v", calls.Load(), err)

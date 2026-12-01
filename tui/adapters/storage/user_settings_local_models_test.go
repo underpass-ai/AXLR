@@ -97,7 +97,7 @@ func TestUserSettingsJevSection(t *testing.T) {
 	if (&JevSettings{}).Enabled() || (*JevSettings)(nil).Enabled() {
 		t.Fatal("Jev enabled without a switch")
 	}
-	for _, jev := range []string{`{"final_threshold":1}`, `{"final_threshold":-0.1}`, `{"timeout_ms":10}`, `{"judge_policy":"axlr-v5"}`, `{"judge_policy":"V2"}`, `{"v2_supersede":true}`, `{"judge_policy":"legacy","v2_supersede":true}`} {
+	for _, jev := range []string{`{"final_threshold":1}`, `{"final_threshold":-0.1}`, `{"timeout_ms":10}`, `{"judge_policy":"axlr-v5"}`, `{"judge_policy":"V2"}`, `{"v2_supersede":true}`, `{"judge_policy":"legacy","v2_supersede":true}`, `{"provider":"anthropic"}`, `{"provider":"OpenRouter"}`, `{"provider":7}`} {
 		if err := os.WriteFile(path, []byte(`{"jev":`+jev+`}`), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -131,9 +131,74 @@ func TestUserSettingsJevPolicy(t *testing.T) {
 		}
 	}
 	settings := UserSettings{}
-	CompleteDefaults(&settings, true)
+	CompleteDefaults(&settings, true, "")
 	if settings.Jev.JudgePolicy != "" || settings.Jev.V2Supersede {
 		t.Fatalf("defaults moved to a policy: %+v", settings.Jev)
+	}
+}
+
+// jev.provider is openrouter or typesafe; absent is openrouter. A file
+// written before the field existed, with TypeSafe's id, still loads, and
+// its model is kept as written.
+func TestUserSettingsJevProvider(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	store, _ := NewUserSettingsStore(path, DefaultUserSettings())
+	for raw, want := range map[string]JevSettings{
+		`{"jev":{"tool":true,"final_check":true,"final_threshold":0.5,"model":"jev-1.13.0","timeout_ms":20000}}`: {Tool: true, FinalCheck: true, FinalThreshold: 0.5, Model: "jev-1.13.0", TimeoutMS: 20000},
+		`{"jev":{"final_check":true,"provider":"openrouter","model":"jev-1.14"}}`:                                {FinalCheck: true, Provider: "openrouter", Model: "jev-1.14"},
+		`{"jev":{"final_check":true,"provider":"typesafe","model":"jev-1.14.0"}}`:                                {FinalCheck: true, Provider: "typesafe", Model: "jev-1.14.0"},
+		`{"jev":{"final_check":true,"provider":""}}`:                                                             {FinalCheck: true},
+	} {
+		if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := store.Load(context.Background())
+		if err != nil || *got.Jev != want {
+			t.Fatalf("%s: %+v %v", raw, got.Jev, err)
+		}
+	}
+}
+
+// Setup writes provider and model together: a new section names the
+// provider whose key it found with that provider's default; an OpenRouter
+// key turns on no section someone turned off; a TypeSafe key alone names
+// TypeSafe on a section written without a provider.
+func TestCompleteDefaultsWritesTheProviderWithItsModel(t *testing.T) {
+	for provider, want := range map[string]JevSettings{
+		"":           {Tool: true, FinalCheck: true, FinalThreshold: 0.5, Provider: "openrouter", Model: "jev-1.14", TimeoutMS: 20000},
+		"openrouter": {Tool: true, FinalCheck: true, FinalThreshold: 0.5, Provider: "openrouter", Model: "jev-1.14", TimeoutMS: 20000},
+		"typesafe":   {Tool: true, FinalCheck: true, FinalThreshold: 0.5, Provider: "typesafe", Model: "jev-1.14.0", TimeoutMS: 20000},
+		"bogus":      {FinalThreshold: 0.5, Provider: "openrouter", Model: "jev-1.14", TimeoutMS: 20000},
+	} {
+		settings := UserSettings{}
+		CompleteDefaults(&settings, true, provider)
+		if *settings.Jev != want {
+			t.Errorf("%q: %+v", provider, settings.Jev)
+		}
+	}
+	off := UserSettings{}
+	CompleteDefaults(&off, false, "")
+	if off.Jev.Enabled() || off.Jev.Provider != "openrouter" || off.Jev.Model != "jev-1.14" {
+		t.Fatalf("no key: %+v", off.Jev)
+	}
+	turnedOff := UserSettings{Jev: &JevSettings{Model: "jev-1.13.0"}}
+	CompleteDefaults(&turnedOff, true, "openrouter")
+	if turnedOff.Jev.Enabled() || turnedOff.Jev.Provider != "" || turnedOff.Jev.Model != "jev-1.13.0" {
+		t.Fatalf("an OpenRouter key changed a section: %+v", turnedOff.Jev)
+	}
+	CompleteDefaults(&turnedOff, true, "typesafe")
+	if !turnedOff.Jev.Tool || !turnedOff.Jev.FinalCheck || turnedOff.Jev.Provider != "typesafe" || turnedOff.Jev.Model != "jev-1.13.0" {
+		t.Fatalf("a TypeSafe key: %+v", turnedOff.Jev)
+	}
+	onWithoutProvider := UserSettings{Jev: &JevSettings{FinalCheck: true, Model: "jev-1.13.0"}}
+	CompleteDefaults(&onWithoutProvider, true, "typesafe")
+	if onWithoutProvider.Jev.Provider != "typesafe" || onWithoutProvider.Jev.Tool || onWithoutProvider.Jev.Model != "jev-1.13.0" {
+		t.Fatalf("an old section that was on: %+v", onWithoutProvider.Jev)
+	}
+	chosen := UserSettings{Jev: &JevSettings{Provider: "openrouter"}}
+	CompleteDefaults(&chosen, true, "typesafe")
+	if chosen.Jev.Enabled() || chosen.Jev.Provider != "openrouter" {
+		t.Fatalf("a chosen provider was replaced: %+v", chosen.Jev)
 	}
 }
 

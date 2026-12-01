@@ -33,30 +33,88 @@ func TestLocalModelsReachTheModelPickerWithoutOpenRouter(t *testing.T) {
 // refused.
 func TestJevJudgeCarriesThePolicy(t *testing.T) {
 	getenv := func(name string) string {
-		if name == "TYPESAFE_API_KEY" {
-			return "typesafe-never-print"
-		}
-		return ""
+		return map[string]string{"OPENROUTER_API_KEY": "openrouter-never-print", "TYPESAFE_API_KEY": "typesafe-never-print"}[name]
 	}
-	judge, err := JevJudge(&storage.JevSettings{FinalCheck: true}, getenv)
-	if err != nil || judge.Decisions.Policy != application.JudgePolicyLegacy || judge.Decisions.Supersede || judge.Decisions.Model != typesafe.DefaultModel {
-		t.Fatalf("default: %+v %v", judge, err)
+	jev, err := JevJudge(&storage.JevSettings{FinalCheck: true}, getenv)
+	judge := jev.Judge
+	if err != nil || judge == nil || judge.Decisions.Policy != application.JudgePolicyLegacy || judge.Decisions.Supersede || judge.Decisions.Model != typesafe.OpenRouter.DefaultModel {
+		t.Fatalf("default: %+v %v", jev, err)
 	}
-	judge, err = JevJudge(&storage.JevSettings{FinalCheck: true, Model: "jev-1.13.0", JudgePolicy: "axlr-v2", V2Supersede: true}, getenv)
-	if err != nil || judge.Decisions != (application.JudgeDecisions{Policy: application.JudgePolicyAXLRv2, Supersede: true, Model: "jev-1.13.0"}) {
-		t.Fatalf("axlr-v2: %+v %v", judge, err)
+	jev, err = JevJudge(&storage.JevSettings{FinalCheck: true, Provider: "typesafe", Model: "jev-1.14.0", JudgePolicy: "axlr-v2", V2Supersede: true}, getenv)
+	judge = jev.Judge
+	if err != nil || judge == nil || judge.Decisions != (application.JudgeDecisions{Policy: application.JudgePolicyAXLRv2, Supersede: true, Model: "jev-1.14.0"}) {
+		t.Fatalf("axlr-v2: %+v %v", jev, err)
 	}
 	var ceremony application.SessionCeremony
 	SettleWith(&ceremony, judge)
 	if ceremony.Judge != judge.Port || ceremony.Decisions != judge.Decisions {
 		t.Fatalf("the settlement did not get the policy: %+v", ceremony.Decisions)
 	}
-	if judge, err := JevJudge(&storage.JevSettings{JudgePolicy: "axlr-v2"}, getenv); judge != nil || err != nil {
-		t.Fatalf("a policy turned Jev on: %+v %v", judge, err)
+	if jev, err := JevJudge(&storage.JevSettings{JudgePolicy: "axlr-v2"}, getenv); jev.Judge != nil || jev.Notice != "" || err != nil {
+		t.Fatalf("a policy turned Jev on: %+v %v", jev, err)
 	}
-	for _, settings := range []storage.JevSettings{{FinalCheck: true, JudgePolicy: "axlr-v5"}, {FinalCheck: true, V2Supersede: true}} {
+	for _, settings := range []storage.JevSettings{{FinalCheck: true, JudgePolicy: "axlr-v5"}, {FinalCheck: true, V2Supersede: true}, {FinalCheck: true, Provider: "other"}} {
 		if _, err := JevJudge(&settings, getenv); err == nil {
 			t.Fatalf("%+v accepted", settings)
+		}
+	}
+}
+
+// The provider decides the key, the model and the route; absent is
+// OpenRouter. Settings written before jev.provider, with TypeSafe's id,
+// still give a judge: the id goes to OpenRouter as written.
+func TestJevJudgeFollowsTheProvider(t *testing.T) {
+	getenv := func(name string) string {
+		return map[string]string{"OPENROUTER_API_KEY": " openrouter-never-print ", "TYPESAFE_API_KEY": "typesafe-never-print"}[name]
+	}
+	for _, tc := range []struct {
+		settings storage.JevSettings
+		provider typesafe.Provider
+		model    string
+		key      string
+	}{
+		{storage.JevSettings{Tool: true}, typesafe.OpenRouter, "jev-1.14", "openrouter-never-print"},
+		{storage.JevSettings{Tool: true, Provider: "openrouter"}, typesafe.OpenRouter, "jev-1.14", "openrouter-never-print"},
+		{storage.JevSettings{Tool: true, Provider: "typesafe"}, typesafe.TypeSafe, "jev-1.14.0", "typesafe-never-print"},
+		{storage.JevSettings{Tool: true, FinalCheck: true, FinalThreshold: 0.5, Model: "jev-1.13.0", TimeoutMS: 20000}, typesafe.OpenRouter, "jev-1.13.0", "openrouter-never-print"},
+	} {
+		jev, err := JevJudge(&tc.settings, getenv)
+		if err != nil || jev.Judge == nil || jev.Notice != "" || jev.Provider != tc.provider || jev.Model != tc.model || jev.Key != tc.key || jev.Judge.Decisions.Model != tc.model {
+			t.Fatalf("%+v: %+v %v", tc.settings, jev, err)
+		}
+	}
+}
+
+// A missing key, or a model Jev cannot be asked for, leaves Jev off with a
+// notice and no error: the launch goes on.
+func TestJevJudgeWithoutItsKeyLeavesJevOff(t *testing.T) {
+	only := func(variable string) func(string) string {
+		return func(name string) string {
+			if name == variable {
+				return "never-print"
+			}
+			return ""
+		}
+	}
+	for _, tc := range []struct {
+		settings storage.JevSettings
+		getenv   func(string) string
+		want     []string
+	}{
+		{storage.JevSettings{FinalCheck: true}, only("TYPESAFE_API_KEY"), []string{"Jev is off", "OPENROUTER_API_KEY is not set", `jev.provider to "typesafe"`}},
+		{storage.JevSettings{FinalCheck: true, Model: "jev-1.13.0"}, only("TYPESAFE_API_KEY"), []string{"OPENROUTER_API_KEY is not set"}},
+		{storage.JevSettings{Tool: true, Provider: "typesafe"}, only("OPENROUTER_API_KEY"), []string{"TYPESAFE_API_KEY is not set", `jev.provider to "openrouter"`}},
+		{storage.JevSettings{Tool: true, Model: "jev-latest"}, only("OPENROUTER_API_KEY"), []string{"Jev is off", "pinned version such as jev-1.14"}},
+		{storage.JevSettings{Tool: true, Provider: "typesafe", Model: "jev-1.14-latest"}, only("TYPESAFE_API_KEY"), []string{"pinned version such as jev-1.14.0"}},
+	} {
+		jev, err := JevJudge(&tc.settings, tc.getenv)
+		if err != nil || jev.Judge != nil {
+			t.Fatalf("%+v: %+v %v", tc.settings, jev, err)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(jev.Notice, want) || strings.Contains(jev.Notice, "never-print") {
+				t.Fatalf("%+v: notice %q lacks %q", tc.settings, jev.Notice, want)
+			}
 		}
 	}
 }

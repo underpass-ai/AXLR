@@ -64,7 +64,7 @@ func TestJudgeToolIsOfferedOnlyWhenEnabled(t *testing.T) {
 }
 
 func TestJudgeToolAsksJevAndReturnsTheVerdict(t *testing.T) {
-	stub := &judgeStub{verdict: JudgementVerdict{Model: "jev-1.13.0", Choice: "b", Probabilities: map[string]float64{"a": 0.1, "b": 0.9}, Confidence: yes(0.8)}}
+	stub := &judgeStub{verdict: JudgementVerdict{Model: "jev-1.14.0", Choice: "b", Probabilities: map[string]float64{"a": 0.1, "b": 0.9}, Confidence: yes(0.8)}}
 	calls := 0
 	var result string
 	u := agentWith(&Judge{Port: stub, Tool: true}, func(_ context.Context, r root.CompletionRequest, _ func(root.Text) error) (root.CompletionResult, error) {

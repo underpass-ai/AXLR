@@ -13,12 +13,13 @@ AXLR has no product telemetry: no usage statistics, crash reports or analytics a
 | `openrouter.ai` | An OpenRouter model is selected | The model request: prompts, tool definitions, tool results and the files the model read |
 | `api.anthropic.com`, `api.openai.com` | A `local_models` entry names `api: messages` or `api: responses` against them ([native APIs](configuration.md#native-apis)) | The model request, as above |
 | Your local model server | A local model is selected | The model request, as above; it stays on the host or network you configured |
-| `api.typesafe.ai` | Jev is on: the setup assistant turns it on only when `TYPESAFE_API_KEY` is set, and says so on stderr | The questions Jev judges: final answers, the turn's evidence and memory candidates |
+| `openrouter.ai`, then TypeSafe | Jev is on with `jev.provider` `openrouter`, the default: the setup assistant turns it on only when you answer yes to its question (default no); an OpenRouter key alone does not turn it on. The launch says so on stderr | The questions Jev judges: final answers, the turn's evidence and memory candidates |
+| `api.typesafe.ai` | Jev is on with `jev.provider` `typesafe`: the setup assistant chooses it when it finds or is given a TypeSafe key and no OpenRouter key | As above |
 | `api.github.com`, `github.com` | The console installs or updates the KMP and MADE engines, or `/repair` drives a pull request | Release downloads; for `/repair`, the repository operations you approved |
 | `registry.underpassai.com`, `api.registry.underpassai.com` | You search, install or publish catalog tools | Catalog index and manifest downloads; for publishing, the tool you approved |
 | MCP servers and plugins | You connect them | Whatever the tool call carries; each server has its own data policy |
 
-[Model keys](configuration.md#native-apis) are never passed to local commands or plugins, and are redacted from diagnostics. Leave `TYPESAFE_API_KEY` unset to keep Jev off.
+[Model keys](configuration.md#native-apis) are never passed to local commands or plugins, and are redacted from diagnostics. The key Jev uses is redacted too. To keep Jev off, set `jev.tool` and `jev.final_check` to `false`: with an OpenRouter key present, leaving `TYPESAFE_API_KEY` unset no longer does.
 
 ## What AXLR keeps, and for how long
 

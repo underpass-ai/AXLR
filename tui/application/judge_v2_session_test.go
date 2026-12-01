@@ -43,7 +43,7 @@ func (j *v2Judge) Judge(_ context.Context, q JudgementQuestion) (JudgementVerdic
 	return answer.verdict, answer.err
 }
 
-const v2Model = "jev-1.13.0"
+const v2Model = "jev-1.14.0"
 
 func v2Yes(p float64) v2Answer {
 	return v2Answer{verdict: JudgementVerdict{Model: v2Model, Yes: &p}}

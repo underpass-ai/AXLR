@@ -152,8 +152,8 @@ func TestJudgeV2LiveComparison(t *testing.T) {
 	commit, dirty := gitState(t)
 	manifest := map[string]any{
 		"created_at": time.Now().UTC().Format(time.RFC3339), "axlr_commit": commit, "axlr_dirty": dirty,
-		"oracle": application.JudgeV2Oracle, "policy": application.JudgeV2Version, "provider": "typesafe", "endpoint": typesafe.Endpoint,
-		"model": typesafe.DefaultModel, "credential_source": source, "split": split, "repeats": repeats, "cases": len(cases),
+		"oracle": application.JudgeV2Oracle, "policy": application.JudgeV2Version, "provider": "typesafe", "endpoint": typesafe.TypeSafe.Endpoint,
+		"model": typesafe.TypeSafe.DefaultModel, "credential_source": source, "split": split, "repeats": repeats, "cases": len(cases),
 		"episodes": countEpisodes(cases), "arms": liveArms, "budget_usd": budget, "max_calls": maxCalls, "workers": liveWorkers,
 		"seed": liveSeed, "hashes": hashes, "cache": false,
 		"retries": "the adapter's own: up to 2 retries on HTTP 429, each counted as an attempt; the lab's transport retries none",
@@ -430,7 +430,7 @@ func (r *liveRunner) decide(compiled application.CompiledJudgeQuestion, strict b
 	r.reserved += reservation
 	r.mu.Unlock()
 	capture := &liveTransport{base: http.DefaultTransport}
-	client, err := typesafe.New(typesafe.Config{APIKey: r.key, HTTPClient: &http.Client{Transport: capture}})
+	client, err := typesafe.New(typesafe.Config{Provider: typesafe.ProviderTypeSafe, APIKey: r.key, HTTPClient: &http.Client{Transport: capture}})
 	if err != nil {
 		return liveReceipt{Error: err.Error(), ErrorStage: "client"}
 	}
@@ -444,7 +444,7 @@ func (r *liveRunner) decide(compiled application.CompiledJudgeQuestion, strict b
 		return receipt
 	}
 	if strict {
-		if err := application.ValidateJudgementVerdict(q, verdict, typesafe.DefaultModel); err != nil {
+		if err := application.ValidateJudgementVerdict(q, verdict, typesafe.TypeSafe.DefaultModel); err != nil {
 			receipt.Error, receipt.ErrorStage = err.Error(), "validation"
 			return receipt
 		}

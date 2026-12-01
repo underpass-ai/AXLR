@@ -340,14 +340,30 @@ func run(ctx context.Context, args []string, getenv func(string) string, launch 
 	locals := compose.NewLocalModels(settings, getenv)
 	localKeys = locals.Secrets
 	appLog.AddSecrets(localKeys...)
-	judge, err := compose.JevJudge(settings.Jev, getenv)
+	// Through OpenRouter Jev takes the key the models take: the variable,
+	// else the one the setup saved.
+	jevGetenv := func(name string) string {
+		if name == "OPENROUTER_API_KEY" {
+			return key
+		}
+		return getenv(name)
+	}
+	jev, err := compose.JevJudge(settings.Jev, jevGetenv)
 	if err != nil {
 		return fail(err)
 	}
+	judge := jev.Judge
+	if jev.Key != "" {
+		localKeys = append(localKeys, jev.Key)
+		appLog.AddSecrets(jev.Key)
+	}
+	if jev.Notice != "" {
+		// A missing key or a model it cannot ask for leaves Jev off and
+		// the console starts: many unattended consoles share one file.
+		fmt.Fprintln(stderr, "axlr-tui:", jev.Notice)
+	}
 	if judge != nil {
-		localKeys = append(localKeys, strings.TrimSpace(getenv("TYPESAFE_API_KEY")))
-		appLog.AddSecrets(strings.TrimSpace(getenv("TYPESAFE_API_KEY")))
-		fmt.Fprintln(stderr, "axlr-tui: Jev enabled: questions and final answers are sent to TypeSafe")
+		fmt.Fprintln(stderr, "axlr-tui:", jevEnabledLine(jev))
 	}
 	language := settings.Language
 	if fromEnvironment := getenv("AXLR_LANG"); fromEnvironment != "" {
@@ -922,7 +938,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, launch 
 		Memories:                kmp.Memories,
 		MemoriesKnown:           kmp.Counted,
 		EngineFacts:             engineFacts(kmp, hasKMP, host, ceremonies != nil),
-		Jev:                     jevInfo(judge, settings.Jev),
+		Jev:                     jevInfo(jev),
 		LocalEndpoints:          locals.EndpointsByModel(),
 		Usage:                   store,
 		MaxSessionUSD:           settings.MaxSessionUSD,
@@ -1040,8 +1056,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, launch 
 		if routing, routed := session.Routing(); routed {
 			fmt.Fprintln(stderr, "axlr-tui:", execRoutingLine(routing))
 			if judge != nil && session.KeepsRequestsOnHost() {
-				// Jev answers at TypeSafe: a routing that keeps every
-				// request on this machine keeps the turn from it too.
+				// Jev answers off this machine, through OpenRouter or at
+				// TypeSafe: a routing that keeps every request on this
+				// machine keeps the turn from it too.
 				fmt.Fprintln(stderr, "axlr-tui: Jev is off for this execution: its routing allows no remote provider")
 			}
 		}

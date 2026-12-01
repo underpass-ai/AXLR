@@ -9,6 +9,7 @@ import (
 	"time"
 
 	root "github.com/underpass-ai/AXLR/domain"
+	"github.com/underpass-ai/AXLR/tui/adapters/typesafe"
 	"github.com/underpass-ai/AXLR/tui/application"
 	"github.com/underpass-ai/AXLR/tui/domain"
 )
@@ -66,8 +67,9 @@ type UserSettings struct {
 	// Models holds OpenRouter request options by exact model id: provider
 	// routing, reasoning and max_tokens (user_settings_models.go).
 	Models map[string]json.RawMessage `json:"models,omitempty"`
-	// Jev enables TypeSafe Jev, an external judgement model; absent or with
-	// both switches off, nothing is sent to TypeSafe.
+	// Jev enables TypeSafe Jev, an external judgement model reached through
+	// OpenRouter or TypeSafe; absent or with both switches off, nothing is
+	// sent to either.
 	Jev *JevSettings `json:"jev,omitempty"`
 	// Ceremonies selects the profile of /debug and /delivery.
 	Ceremonies *CeremonySettings `json:"ceremonies,omitempty"`
@@ -311,6 +313,9 @@ func (s UserSettings) Validate() error {
 		}
 	}
 	if j := s.Jev; j != nil {
+		if _, err := typesafe.LookupProvider(j.Provider); err != nil {
+			return errors.New("settings " + err.Error())
+		}
 		if j.FinalThreshold < 0 || j.FinalThreshold >= 1 {
 			return errors.New("settings jev.final_threshold must be between 0 and 1")
 		}
@@ -375,7 +380,16 @@ const DefaultContextCapTokens = 75000
 // forged tools on, Jev on when its key exists, the context cap, retention,
 // jobs, the plan's model and the ceremony profile; a section already set is
 // kept. Repair and the sandbox have no default a machine can decide.
-func CompleteDefaults(s *UserSettings, jev bool) {
+//
+// jev is whether setup turns Jev on: a TypeSafe key found, or a person who
+// said yes to Jev through their OpenRouter key; the key alone is not
+// consent. jevProvider is the provider whose key setup found ("" is
+// OpenRouter): a
+// new jev section names it with its default model, never one provider's id
+// under the other. An existing section is changed only for a TypeSafe key
+// found without an OpenRouter one: an OpenRouter key, which most people
+// have for models, does not turn on a Jev someone turned off.
+func CompleteDefaults(s *UserSettings, jev bool, jevProvider string) {
 	if s.Language == "" {
 		s.Language = "en"
 	}
@@ -392,12 +406,22 @@ func CompleteDefaults(s *UserSettings, jev bool) {
 		on := true
 		s.ForgedTools = &on
 	}
+	provider, err := typesafe.LookupProvider(jevProvider)
+	if err != nil {
+		provider, jev = typesafe.OpenRouter, false
+	}
 	if s.Jev == nil {
-		s.Jev = &JevSettings{Tool: jev, FinalCheck: jev, FinalThreshold: 0.5, Model: "jev-1.13.0", TimeoutMS: 20000}
-	} else if jev && !s.Jev.Tool && !s.Jev.FinalCheck {
+		s.Jev = &JevSettings{Tool: jev, FinalCheck: jev, FinalThreshold: 0.5, Provider: provider.Name, Model: provider.DefaultModel, TimeoutMS: 20000}
+	} else if jev && provider.Name == typesafe.ProviderTypeSafe && (s.Jev.Provider == "" || s.Jev.Provider == typesafe.ProviderTypeSafe) {
+		// Setup found only a TypeSafe key. A section written before
+		// jev.provider existed meant TypeSafe: it names it now, or it
+		// would ask OpenRouter without a key; its model stays as written.
 		// A setup run that gets the key turns on the Jev it announces; an
 		// earlier run without one had written it off.
-		s.Jev.Tool, s.Jev.FinalCheck = true, true
+		s.Jev.Provider = typesafe.ProviderTypeSafe
+		if !s.Jev.Tool && !s.Jev.FinalCheck {
+			s.Jev.Tool, s.Jev.FinalCheck = true, true
+		}
 	}
 	if s.PromptTokens == 0 {
 		s.PromptTokens = DefaultContextCapTokens

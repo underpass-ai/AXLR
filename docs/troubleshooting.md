@@ -58,8 +58,12 @@ curl -s http://127.0.0.1:8080/v1/chat/completions -H 'content-type: application/
 
 | Symptom | Check | Next action |
 |:--|:--|:--|
-| `jev: TYPESAFE_API_KEY is required for Jev` | `jev.tool` or `jev.final_check` is on | Export the key, or turn both switches off |
-| `axlr_judge` returns `TypeSafe rejected the API key (HTTP 401)` | The key in the console's environment | Replace the key; nothing else changes |
+| `Jev is off: no API key for Jev: OPENROUTER_API_KEY is not set …` at launch | `jev.tool` or `jev.final_check` is on and `jev.provider` is `openrouter` or absent | Export `OPENROUTER_API_KEY` (or save it with `axlr-tui setup`), set `"provider": "typesafe"` to use `TYPESAFE_API_KEY`, or turn both switches off. The console starts either way |
+| `Jev is off: no API key for Jev: TYPESAFE_API_KEY is not set …` at launch | `jev.provider` is `typesafe` | Export the key, set `"provider": "openrouter"`, or turn both switches off |
+| `Jev is off: jev.model must be a pinned version such as …` at launch | `jev.model` is a `-latest` alias or has other characters | Name a pinned version: `jev-1.14` through OpenRouter, `jev-1.14.0` at TypeSafe |
+| `Jev is unavailable for the rest of this console: OpenRouter HTTP <status>: …` naming the model | `jev.model` is an id OpenRouter does not serve, such as TypeSafe's `jev-1.14.0` or a file from before `jev.provider` with `jev-1.13.0` | Set `"model": "jev-1.14"`, or `"provider": "typesafe"` to keep TypeSafe's id, and restart |
+| `axlr_judge` returns `OpenRouter rejected the API key (HTTP 401)` or `TypeSafe rejected the API key (HTTP 401)` | The key of the provider named | Replace the key; nothing else changes |
+| `… answered with model "…", not the configured "…"` | The provider served another model than `jev.model` | Report it; AXLR does not accept an answer from another model |
 | An `[AXLR · Jev]` message appears after an answer that was complete | Jev doubted it below `final_threshold` | The model can say why the answer is complete; lower `final_threshold` or turn `final_check` off if it happens often |
 | The model asks `axlr_judge` an "A or B" question and gets only `yes` | It omitted `options` | The tool's description asks for options; a model that ignores it is a model limit, not a Jev one |
 

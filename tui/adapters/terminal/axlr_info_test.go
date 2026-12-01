@@ -70,7 +70,7 @@ func drive(t *testing.T, m AppModel, cmd tea.Cmd, limit int) (AppModel, int) {
 func TestAxlrInfoAnimatesSettlesAndShowsVersions(t *testing.T) {
 	m := sized()
 	m.deps.EngineUpdates = versionsStub{versions: map[string]string{"kmp": "1.4.2"}}
-	m.deps.Jev = JevInfo{Model: "jev-1.13.0", Tool: true, FinalCheck: true, Threshold: 0.5}
+	m.deps.Jev = JevInfo{Model: "jev-1.14", Provider: "OpenRouter", Tool: true, FinalCheck: true, Threshold: 0.5}
 	m.Header.State.Model = "z-ai/glm-5.3-flash"
 	m.Composer.Input.SetValue("/axlr-info")
 	next, cmd := m.Update(ControlIntent("send"))
@@ -84,7 +84,7 @@ func TestAxlrInfoAnimatesSettlesAndShowsVersions(t *testing.T) {
 		t.Fatal("the animation never settles")
 	}
 	view := ansi.Strip(m.View().Content)
-	for _, want := range []string{"█", "Execute with AXLR. Remember with KMP. Coordinate with MADE.", "AXLR v0.0.0-dev", "github.com/underpass-ai/AXLR", "KMP 1.4.2", "MADE not installed", "z-ai/glm-5.3-flash via OpenRouter", "Jev on · jev-1.13.0 · axlr_judge tool + final check below 50%", "esc close"} {
+	for _, want := range []string{"█", "Execute with AXLR. Remember with KMP. Coordinate with MADE.", "AXLR v0.0.0-dev", "github.com/underpass-ai/AXLR", "KMP 1.4.2", "MADE not installed", "z-ai/glm-5.3-flash via OpenRouter", "Jev on · jev-1.14 via OpenRouter · axlr_judge tool + final check below 50%", "esc close"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("settled screen lacks %q:\n%s", want, view)
 		}
@@ -110,6 +110,21 @@ func TestAxlrInfoAnimatesSettlesAndShowsVersions(t *testing.T) {
 	m, _ = drive(t, m, cmd, 50)
 	if m.overlay != "" {
 		t.Fatalf("a late tick reopened %q", m.overlay)
+	}
+}
+
+// The Jev line names the provider that reaches it, in both languages.
+func TestAxlrInfoNamesJevsProvider(t *testing.T) {
+	m := sized()
+	m.Theme.Locale = Spanish
+	m.deps.Jev = JevInfo{Model: "jev-1.14.0", Provider: "TypeSafe", Tool: true}
+	if got := ansi.Strip(m.axlrInfoJev()); got != "Jev activo · jev-1.14.0 vía TypeSafe · herramienta axlr_judge" {
+		t.Fatalf("%q", got)
+	}
+	m.Theme.Locale = English
+	m.deps.Jev = JevInfo{Model: "jev-1.14", Tool: true}
+	if got := ansi.Strip(m.axlrInfoJev()); got != "Jev on · jev-1.14 · axlr_judge tool" {
+		t.Fatalf("%q", got)
 	}
 }
 

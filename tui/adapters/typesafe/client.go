@@ -1,6 +1,8 @@
 // Package typesafe is the TypeSafe Jev judgement adapter: one typed question
-// about a state, answered with probabilities. It mirrors KMP's client: a
-// pinned model, a bounded body, no redirects and at most two retries on 429.
+// about a state, answered with probabilities, through OpenRouter (the
+// default) or TypeSafe's own API, which take the same request. It mirrors
+// KMP's client: a pinned model, a bounded body, no redirects and at most two
+// retries on 429.
 package typesafe
 
 import (
@@ -20,11 +22,8 @@ import (
 	"github.com/underpass-ai/AXLR/tui/application"
 )
 
-// Endpoint is TypeSafe's judgement API.
-const Endpoint = "https://api.typesafe.ai/v1/systemone"
-
-// DefaultModel is the version KMP pins; never a -latest alias.
-const DefaultModel = "jev-1.13.0"
+// ErrMissingKey is a provider's key absent or unusable: Jev stays off.
+var ErrMissingKey = errors.New("no API key for Jev")
 
 const (
 	maxBodyBytes  = 256 << 10
@@ -36,17 +35,22 @@ const (
 
 var pinnedModel = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
+// Config is one client. Provider is jev.provider (empty is OpenRouter);
+// APIKey is that provider's key; Model is sent as written, the provider's
+// default when empty.
 type Config struct {
-	APIKey  string
-	Model   string
-	Timeout time.Duration
-	// Endpoint and HTTPClient exist for tests; empty means TypeSafe's API
-	// and a client without redirects.
+	Provider string
+	APIKey   string
+	Model    string
+	Timeout  time.Duration
+	// Endpoint and HTTPClient exist for tests; empty means the provider's
+	// API and a client without redirects.
 	Endpoint   string
 	HTTPClient *http.Client
 }
 
 type Client struct {
+	provider             Provider
 	key, model, endpoint string
 	http                 http.Client
 }
@@ -54,16 +58,20 @@ type Client struct {
 var _ application.JudgementPort = (*Client)(nil)
 
 func New(config Config) (*Client, error) {
+	provider, err := LookupProvider(config.Provider)
+	if err != nil {
+		return nil, err
+	}
 	key := strings.TrimSpace(config.APIKey)
 	if key == "" || strings.ContainsAny(key, "\r\n") {
-		return nil, errors.New("TYPESAFE_API_KEY is required for Jev")
+		return nil, fmt.Errorf("%w: %s is not set", ErrMissingKey, provider.KeyVariable)
 	}
 	model := config.Model
 	if model == "" {
-		model = DefaultModel
+		model = provider.DefaultModel
 	}
 	if !pinnedModel.MatchString(model) || strings.HasSuffix(model, "-latest") {
-		return nil, errors.New("jev.model must be a pinned version such as jev-1.13.0")
+		return nil, fmt.Errorf("jev.model must be a pinned version such as %s", provider.DefaultModel)
 	}
 	timeout := config.Timeout
 	if timeout == 0 {
@@ -74,7 +82,7 @@ func New(config Config) (*Client, error) {
 	}
 	endpoint := config.Endpoint
 	if endpoint == "" {
-		endpoint = Endpoint
+		endpoint = provider.Endpoint
 	}
 	client := http.Client{}
 	if config.HTTPClient != nil {
@@ -82,7 +90,7 @@ func New(config Config) (*Client, error) {
 	}
 	client.Timeout = timeout
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Client{key: key, model: model, endpoint: endpoint, http: client}, nil
+	return &Client{provider: provider, key: key, model: model, endpoint: endpoint, http: client}, nil
 }
 
 func (c *Client) Judge(ctx context.Context, question application.JudgementQuestion) (application.JudgementVerdict, error) {
@@ -116,12 +124,13 @@ func (c *Client) post(ctx context.Context, body []byte) ([]byte, error) {
 		}
 		req.Header.Set("Authorization", "Bearer "+c.key)
 		req.Header.Set("Content-Type", "application/json")
+		name := c.provider.Display
 		resp, err := c.http.Do(req)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			return nil, errors.New("TypeSafe transport failure")
+			return nil, errors.New(name + " transport failure")
 		}
 		data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))
 		_ = resp.Body.Close()
@@ -140,21 +149,34 @@ func (c *Client) post(ctx context.Context, body []byte) ([]byte, error) {
 		case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 			// A refusal of the key or the credits holds: the console stops
 			// asking (application.GuardedJudgement, issue #298).
-			return nil, &application.JudgeRefusal{Status: resp.StatusCode, Message: fmt.Sprintf("TypeSafe rejected the API key (HTTP %d)", resp.StatusCode)}
+			return nil, &application.JudgeRefusal{Status: resp.StatusCode, Message: fmt.Sprintf("%s rejected the API key (HTTP %d)", name, resp.StatusCode)}
 		case resp.StatusCode == http.StatusPaymentRequired:
-			message := "TypeSafe refused: no API credits (HTTP 402)"
+			message := name + " refused: no API credits (HTTP 402)"
 			if detail := refusalDetail(data); detail != "" {
 				message += ": " + detail
 			}
 			return nil, &application.JudgeRefusal{Status: resp.StatusCode, Message: message}
 		case resp.StatusCode == http.StatusTooManyRequests:
-			return nil, errors.New("TypeSafe rate limit persisted after retries")
+			return nil, errors.New(name + " rate limit persisted after retries")
 		case resp.StatusCode < 200 || resp.StatusCode >= 300:
-			return nil, fmt.Errorf("TypeSafe HTTP %d", resp.StatusCode)
+			// The provider's reason fails this judgement and names it.
+			message := fmt.Sprintf("%s HTTP %d", name, resp.StatusCode)
+			detail := refusalDetail(data)
+			if detail != "" {
+				message += ": " + detail
+			}
+			if c.servesNot(resp.StatusCode, detail) {
+				// A model OpenRouter does not serve, such as TypeSafe's
+				// jev-1.13.0 from a file written before jev.provider,
+				// holds like a refused key: the console says so once and
+				// stops asking, instead of failing every check unseen.
+				return nil, &application.JudgeRefusal{Status: resp.StatusCode, Message: message}
+			}
+			return nil, errors.New(message)
 		case readErr != nil:
-			return nil, errors.New("TypeSafe transport failure")
+			return nil, errors.New(name + " transport failure")
 		case len(data) > maxBodyBytes:
-			return nil, errors.New("TypeSafe response exceeds 256 KiB")
+			return nil, errors.New(name + " response exceeds 256 KiB")
 		}
 		return data, nil
 	}
@@ -166,10 +188,10 @@ func (c *Client) verdict(data []byte, question application.JudgementQuestion) (a
 		Answers map[string]json.RawMessage `json:"answers"`
 	}
 	if err := json.Unmarshal(data, &wire); err != nil {
-		return application.JudgementVerdict{}, errors.New("invalid TypeSafe response")
+		return application.JudgementVerdict{}, errors.New("invalid " + c.provider.Display + " response")
 	}
-	if wire.Model != c.model {
-		return application.JudgementVerdict{}, errors.New("TypeSafe answered with a different model than configured")
+	if !c.provider.answeredBy(wire.Model, c.model) {
+		return application.JudgementVerdict{}, fmt.Errorf("%s answered with model %q, not the configured %q", c.provider.Display, bounded(wire.Model), c.model)
 	}
 	raw, ok := wire.Answers[questionKey]
 	if !ok || len(wire.Answers) != 1 {
@@ -185,7 +207,10 @@ func (c *Client) verdict(data []byte, question application.JudgementQuestion) (a
 	if err := json.Unmarshal(raw, &answer); err != nil {
 		return application.JudgementVerdict{}, errors.New("invalid TypeSafe answer")
 	}
-	verdict := application.JudgementVerdict{Model: wire.Model}
+	// The verdict names the model as configured, which the check above
+	// matched: the axlr-v2 validation compares it with the pinned id, and
+	// OpenRouter's snapshot id would not equal it.
+	verdict := application.JudgementVerdict{Model: c.model}
 	if len(question.Options) == 0 {
 		if answer.Type != "noul" || !probability(answer.Noul) {
 			return application.JudgementVerdict{}, errors.New("TypeSafe returned an invalid yes/no answer")
@@ -219,25 +244,49 @@ func probability(p *float64) bool {
 	return p != nil && !math.IsNaN(*p) && *p >= 0 && *p <= 1
 }
 
-// refusalDetail is the message TypeSafe gave with a refusal, on one line
-// and bounded: {"detail":{"message":"…"}} or {"detail":"…"}.
+// servesNot reports an OpenRouter client error that names the model asked,
+// which OpenRouter gives for an id it does not route. The status it uses
+// is not pinned here: any 4xx but a timeout or a rate limit, with the
+// model in its message. TypeSafe's own errors are left as they were.
+func (c *Client) servesNot(status int, detail string) bool {
+	return c.provider.Name == ProviderOpenRouter && status >= 400 && status < 500 &&
+		status != http.StatusRequestTimeout && status != http.StatusTooManyRequests &&
+		strings.Contains(detail, c.model)
+}
+
+// refusalDetail is the message the provider gave with a refusal, on one
+// line and bounded: TypeSafe's {"detail":{"message":"…"}} or
+// {"detail":"…"}, OpenRouter's {"error":{"message":"…"}}.
 func refusalDetail(data []byte) string {
 	var body struct {
 		Detail json.RawMessage `json:"detail"`
+		Error  json.RawMessage `json:"error"`
 	}
-	if json.Unmarshal(data, &body) != nil || len(body.Detail) == 0 {
+	if json.Unmarshal(data, &body) != nil {
+		return ""
+	}
+	raw := body.Detail
+	if len(raw) == 0 {
+		raw = body.Error
+	}
+	if len(raw) == 0 {
 		return ""
 	}
 	var text string
-	if json.Unmarshal(body.Detail, &text) != nil {
+	if json.Unmarshal(raw, &text) != nil {
 		var detail struct {
 			Message string `json:"message"`
 		}
-		if json.Unmarshal(body.Detail, &detail) != nil {
+		if json.Unmarshal(raw, &detail) != nil {
 			return ""
 		}
 		text = detail.Message
 	}
+	return bounded(text)
+}
+
+// bounded is text from the provider on one line, at most 200 runes.
+func bounded(text string) string {
 	text = strings.Join(strings.Fields(text), " ")
 	if runes := []rune(text); len(runes) > 200 {
 		text = string(runes[:200]) + "…"

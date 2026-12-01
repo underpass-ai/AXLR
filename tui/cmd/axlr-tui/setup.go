@@ -23,6 +23,7 @@ import (
 	"github.com/underpass-ai/AXLR/tui/adapters/madesetup"
 	catalog "github.com/underpass-ai/AXLR/tui/adapters/openrouter"
 	"github.com/underpass-ai/AXLR/tui/adapters/storage"
+	"github.com/underpass-ai/AXLR/tui/adapters/typesafe"
 	"github.com/underpass-ai/AXLR/tui/application"
 	"github.com/underpass-ai/AXLR/tui/domain"
 )
@@ -70,8 +71,10 @@ func runSetupCommand(ctx context.Context, args []string, getenv func(string) str
 	wizard := newSetupWizard(getenv, paths, settings, stdin, stderr)
 	if !setupTerminal() {
 		// Without a terminal nothing is asked (decision B12): the key comes
-		// from the environment or the model stays unset, Jev from its key,
-		// and the engines install and configure themselves.
+		// from the environment or the model stays unset, Jev is on only
+		// for a TypeSafe key found without an OpenRouter one (an
+		// OpenRouter key is not consent to Jev), and the engines install
+		// and configure themselves.
 		wizard.quiet = true
 	}
 	if err := wizard.run(ctx); err != nil {
@@ -160,7 +163,7 @@ func (w *setupWizard) run(ctx context.Context) error {
 	if err := w.chooseModel(ctx); err != nil {
 		return err
 	}
-	jev, err := w.chooseJev(ctx)
+	jev, jevProvider, err := w.chooseJev(ctx)
 	if err != nil {
 		return err
 	}
@@ -169,7 +172,10 @@ func (w *setupWizard) run(ctx context.Context) error {
 	}
 	var sandbox *storage.ExecSandboxSettings
 	if err := w.settings.Change(ctx, func(s *storage.UserSettings) {
-		storage.CompleteDefaults(s, jev)
+		storage.CompleteDefaults(s, jev, jevProvider)
+		// The summary says what the file holds: a section someone turned
+		// off stays off for an OpenRouter key.
+		jev = s.Jev.Enabled()
 		storage.CompleteExecSandbox(s, w.goos, sandboxCaches(w.getenv))
 		sandbox = s.Sandbox
 		if w.noEngines && s.Engines != nil {
@@ -410,37 +416,59 @@ func (w *setupWizard) chooseLocal(ctx context.Context, locals []localCandidate) 
 	return nil
 }
 
-// chooseJev asks for the TypeSafe key, once, hidden; Enter skips. The
-// environment's key is used as it is.
-func (w *setupWizard) chooseJev(ctx context.Context) (bool, error) {
+// chooseJev finds Jev's key and says which provider it reaches. With the
+// OpenRouter key the models use (the variable or the saved one) it asks
+// whether to turn Jev on, default no: that key is there for the models,
+// and Jev sends session content to a second service at a cost. A quiet
+// setup, or a settings file that already has a jev section, leaves Jev as
+// it is. Without an OpenRouter key, a TypeSafe key found turns Jev on at
+// TypeSafe; otherwise it asks for a TypeSafe key, once, hidden; Enter
+// skips. The environment's keys are used as they are.
+func (w *setupWizard) chooseJev(ctx context.Context) (bool, string, error) {
 	fmt.Fprintf(w.out, "\n%s\n", w.t("jev.title"))
+	if w.openRouterKey() != "" {
+		if current, err := w.settings.Load(ctx); err == nil && current.Jev != nil {
+			fmt.Fprintln(w.out, w.t("jev.kept"))
+			return false, typesafe.ProviderOpenRouter, nil
+		}
+		on, err := w.yes(w.t("jev.openrouterQuestion", typesafe.OpenRouter.DefaultModel), false)
+		if err != nil {
+			return false, "", err
+		}
+		if !on {
+			fmt.Fprintln(w.out, w.t("jev.declined"))
+			return false, typesafe.ProviderOpenRouter, nil
+		}
+		fmt.Fprintln(w.out, w.t("jev.openrouter", typesafe.OpenRouter.DefaultModel))
+		return true, typesafe.ProviderOpenRouter, nil
+	}
 	if strings.TrimSpace(w.getenv("TYPESAFE_API_KEY")) != "" {
 		fmt.Fprintln(w.out, w.t("jev.found"))
-		return true, nil
+		return true, typesafe.ProviderTypeSafe, nil
 	}
 	if credentials, err := (storage.CredentialsStore{Path: w.paths.credentials}).Load(); err == nil && credentials.TypeSafeAPIKey != "" {
 		fmt.Fprintln(w.out, w.t("jev.found"))
-		return true, nil
+		return true, typesafe.ProviderTypeSafe, nil
 	}
 	if w.quiet {
 		fmt.Fprintln(w.out, w.t("jev.skipped"))
-		return false, nil
+		return false, typesafe.ProviderOpenRouter, nil
 	}
 	fmt.Fprint(w.out, w.t("jev.question"))
 	entered, err := w.secret()
 	if err != nil {
-		return false, errSetupInterrupted
+		return false, "", errSetupInterrupted
 	}
 	key := strings.TrimSpace(entered)
 	if key == "" {
 		fmt.Fprintln(w.out, w.t("jev.skipped"))
-		return false, nil
+		return false, typesafe.ProviderOpenRouter, nil
 	}
 	if err := (storage.CredentialsStore{Path: w.paths.credentials}).SaveTypeSafeKey(ctx, key); err != nil {
-		return false, err
+		return false, "", err
 	}
 	fmt.Fprintln(w.out, w.t("jev.saved", w.paths.credentials))
-	return true, nil
+	return true, typesafe.ProviderTypeSafe, nil
 }
 
 // installEngines downloads, verifies, prepares and connects KMP and MADE
