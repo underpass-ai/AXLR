@@ -14,6 +14,9 @@ type ForgedTool struct {
 	Files       map[string]string `json:"files"`
 	ForgedAt    string            `json:"forged_at,omitempty"`
 	Session     string            `json:"session,omitempty"`
+	// TimeoutMS is how long axlr_run_tool lets the tool run, in milliseconds;
+	// 0 keeps the runtime's default. axlr_forge_tool stores it with the tool.
+	TimeoutMS int64 `json:"timeout_ms,omitempty"`
 	// Broken is why axlr_tools found the tool's files changed or missing; it
 	// is set only in the listing, never stored.
 	Broken string `json:"-"`
