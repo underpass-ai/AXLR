@@ -41,6 +41,11 @@ const (
 	maxForgedArgumentsBytes = 64 * 1024
 )
 
+// maxForgedTimeoutMS is the longest a forged tool may ask to run: the
+// runtime's hard limit (runtime.HardTimeout), which axlr_run_tool cannot
+// exceed; the runtime still caps it at its own MaxTimeout.
+const maxForgedTimeoutMS = int64(5 * 60 * 1000)
+
 var (
 	forgedToolName = regexp.MustCompile(`^[a-z][a-z0-9_]{1,47}$`)
 	forgedProgram  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`)
@@ -53,6 +58,7 @@ func forgeSchema() string {
 		`"input_schema":{"type":"object"},` +
 		`"program":{"type":"string","minLength":1,"maxLength":64},` +
 		`"args":{"type":"array","maxItems":32,"items":{"type":"string","maxLength":1024}},` +
+		`"timeout_ms":{"type":"integer","minimum":1,"maximum":300000,"description":"How long axlr_run_tool lets this tool run, in milliseconds; at most 300000, absent keeps the 30 s default. For long-running tools such as benchmarks or builds."},` +
 		`"files":{"type":"array","minItems":1,"maxItems":8,"items":{"type":"object","properties":{"path":{"type":"string","minLength":1,"maxLength":256},"content":{"type":"string"}},"required":["path","content"],"additionalProperties":false}}},` +
 		`"required":["name","description","input_schema","program","args","files"],"additionalProperties":false}`
 }
@@ -64,7 +70,7 @@ func ForgeTool() domain.AvailableTool {
 	schema = requiredWhy(schema)
 	return domain.AvailableTool{Identity: identity, Definition: root.ToolDefinition{
 		Name:        HostForgeToolName,
-		Description: "Create or replace a tool of this workspace when no local, host, plugin or forged tool does the job (search axlr_tools first; it lists forged tools). Write it as small files under " + ForgedToolsDir + "/<name>/; the console runs program (a name on PATH, such as python3, bash or node) with args from the workspace root, passes the arguments as one JSON object on stdin and returns stdout, stderr and the exit code. args must name one of the tool's files by its workspace path, " + ForgedToolsDir + "/<name>/<file>. input_schema is the JSON Schema of the arguments; description says what it does and returns. Keep it focused, deterministic and free of secrets; print the result on stdout and fail with a nonzero exit and a message on stderr. To fix a tool, forge it again under the same name; to drop one, call axlr_remove_tool, not a file deletion. Approved like local_write; the tool is callable at once with axlr_run_tool.",
+		Description: "Create or replace a tool of this workspace when no local, host, plugin or forged tool does the job (search axlr_tools first; it lists forged tools). Write it as small files under " + ForgedToolsDir + "/<name>/; the console runs program (a name on PATH, such as python3, bash or node) with args from the workspace root, passes the arguments as one JSON object on stdin and returns stdout, stderr and the exit code. args must name one of the tool's files by its workspace path, " + ForgedToolsDir + "/<name>/<file>. input_schema is the JSON Schema of the arguments; description says what it does and returns. timeout_ms (optional, at most 300000) is how long axlr_run_tool lets the tool run; absent keeps the 30 s default, so set it for a tool that legitimately runs longer (a benchmark, a build). Keep it focused, deterministic and free of secrets; print the result on stdout and fail with a nonzero exit and a message on stderr. To fix a tool, forge it again under the same name; to drop one, call axlr_remove_tool, not a file deletion. Approved like local_write; the tool is callable at once with axlr_run_tool.",
 		Parameters:  schema,
 	}}
 }
@@ -75,7 +81,7 @@ func RunTool() domain.AvailableTool {
 	schema, _ := root.NewJSONObject([]byte(`{"type":"object","properties":{"name":{"type":"string","minLength":1},"arguments":{"type":"object"},"why":{"type":"string","minLength":1,"maxLength":240,"description":"` + whyDescription + `"}},"required":["name","arguments","why"],"additionalProperties":false}`))
 	return domain.AvailableTool{Identity: identity, Definition: root.ToolDefinition{
 		Name:        HostRunToolName,
-		Description: "Run a tool forged with axlr_forge_tool in this workspace by its exact name, with arguments that match its input_schema (axlr_tools with name returns it) and a one-sentence why. The result is its exit code, stdout and stderr. A tool whose files changed since it was forged is refused until it is forged again. Approved like local_exec.",
+		Description: "Run a tool forged with axlr_forge_tool in this workspace by its exact name, with arguments that match its input_schema (axlr_tools with name returns it) and a one-sentence why. The result is its exit code, stdout and stderr. The tool runs under the timeout it declared at forge time (timeout_ms, at most 300000 ms) or the 30 s default. A tool whose files changed since it was forged is refused until it is forged again. Approved like local_exec.",
 		Parameters:  schema,
 	}}
 }
@@ -110,6 +116,7 @@ type forgeArgs struct {
 	InputSchema json.RawMessage `json:"input_schema"`
 	Program     string          `json:"program"`
 	Args        []string        `json:"args"`
+	TimeoutMS   int64           `json:"timeout_ms"`
 	Files       []ForgedFile    `json:"files"`
 	// Why is the call's reason (whyTools); the card shows it.
 	Why string `json:"why"`
@@ -124,7 +131,7 @@ func parseForge(arguments root.JSONValue) (forgeArgs, []ForgedFile, error) {
 	if err := decoder.Decode(&args); err != nil {
 		return args, nil, schemaError("axlr_forge_tool arguments must match its schema: name, description, input_schema, program, args, files", err)
 	}
-	files, err := validateForge(args.Name, args.Description, args.InputSchema, args.Program, args.Args, args.Files)
+	files, err := validateForgeTool(args.Name, args.Description, args.InputSchema, args.Program, args.Args, args.Files, args.TimeoutMS)
 	return args, files, err
 }
 
@@ -138,7 +145,7 @@ func (u HostToolUseCase) hostForge(ctx context.Context, session domain.Session, 
 		return nil, err
 	}
 	state := session.Export()
-	tool := ForgedTool{Name: args.Name, Description: strings.TrimSpace(args.Description), InputSchema: args.InputSchema, Program: args.Program, Args: args.Args, Session: string(state.ID)}
+	tool := ForgedTool{Name: args.Name, Description: strings.TrimSpace(args.Description), InputSchema: args.InputSchema, Program: args.Program, Args: args.Args, Session: string(state.ID), TimeoutMS: args.TimeoutMS}
 	stored, replaced, err := u.Forge.Forge(ctx, string(state.Workspace), tool, files)
 	if err != nil {
 		return nil, err
@@ -147,7 +154,11 @@ func (u HostToolUseCase) hostForge(ctx context.Context, session domain.Session, 
 	for _, file := range files {
 		paths = append(paths, ForgedToolsDir+"/"+stored.Name+"/"+file.Path)
 	}
-	return map[string]any{"forged": stored.Name, "replaced": replaced, "files": paths, "command": append([]string{stored.Program}, stored.Args...), "call_with": string(HostRunToolName)}, nil
+	result := map[string]any{"forged": stored.Name, "replaced": replaced, "files": paths, "command": append([]string{stored.Program}, stored.Args...), "call_with": string(HostRunToolName)}
+	if stored.TimeoutMS > 0 {
+		result["timeout_ms"] = stored.TimeoutMS
+	}
+	return result, nil
 }
 
 // hostRemove unregisters a forged tool and deletes its files.
@@ -179,9 +190,15 @@ func (u HostToolUseCase) hostRemove(ctx context.Context, session domain.Session,
 	return map[string]any{"removed": args.Name, "deleted": ForgedToolsDir + "/" + args.Name}, nil
 }
 
-// validateForge checks a tool before anything is written and returns its
-// files with clean paths.
-func validateForge(name, description string, schema json.RawMessage, program string, args []string, files []ForgedFile) ([]ForgedFile, error) {
+// validateForgeTool checks a tool before anything is written and returns its
+// files with clean paths. timeoutMS is the tool's declared exec timeout: a
+// negative value or one over the cap is refused here, before the card, and
+// the run path calls it with the stored value too, so a registry edited by
+// hand is refused the same way.
+func validateForgeTool(name, description string, schema json.RawMessage, program string, args []string, files []ForgedFile, timeoutMS int64) ([]ForgedFile, error) {
+	if timeoutMS < 0 || timeoutMS > maxForgedTimeoutMS {
+		return nil, fmt.Errorf("timeout_ms must be between 1 and %d, or absent for the default", maxForgedTimeoutMS)
+	}
 	if !forgedToolName.MatchString(name) {
 		return nil, errors.New("name must be 2-48 lowercase letters, digits or underscores, starting with a letter")
 	}
@@ -249,7 +266,8 @@ func validateForge(name, description string, schema json.RawMessage, program str
 }
 
 // hostRun runs a forged tool through local_exec: the runtime's confinement
-// and sandbox, timeout and output limit apply as to any program.
+// and sandbox apply as to any program; the tool runs under its declared
+// timeout_ms when it forged one, and under the runtime's default otherwise.
 func (u HostToolUseCase) hostRun(ctx context.Context, session domain.Session, arguments root.JSONValue) (domain.ToolOutcome, error) {
 	if u.Forge == nil {
 		return hostFailure(errors.New("forged tools are not enabled in this console")), nil
@@ -261,7 +279,11 @@ func (u HostToolUseCase) hostRun(ctx context.Context, session domain.Session, ar
 	if err != nil {
 		return hostFailure(err), nil
 	}
-	command, err := json.Marshal(map[string]any{"program": tool.Program, "args": tool.Args, "stdin": string(input.Bytes())})
+	exec := map[string]any{"program": tool.Program, "args": tool.Args, "stdin": string(input.Bytes())}
+	if tool.TimeoutMS > 0 {
+		exec["timeout_ms"] = tool.TimeoutMS
+	}
+	command, err := json.Marshal(exec)
 	if err != nil {
 		return hostFailure(err), nil
 	}
@@ -302,6 +324,11 @@ func (u HostToolUseCase) prepareRun(ctx context.Context, session domain.Session,
 	tool, found := findForged(tools, args.Name)
 	if !found {
 		return ForgedTool{}, root.JSONValue{}, fmt.Errorf("unknown forged tool %q; search axlr_tools or forge it with axlr_forge_tool", args.Name)
+	}
+	// A registry edited by hand cannot ask for a timeout the forge would
+	// have refused; the run is refused before its card the same way.
+	if tool.TimeoutMS < 0 || tool.TimeoutMS > maxForgedTimeoutMS {
+		return ForgedTool{}, root.JSONValue{}, fmt.Errorf("forged tool %q has timeout_ms %d outside 1-%d; forge it again", tool.Name, tool.TimeoutMS, maxForgedTimeoutMS)
 	}
 	if err := u.Forge.Verify(ctx, workspace, tool); err != nil {
 		return ForgedTool{}, root.JSONValue{}, err

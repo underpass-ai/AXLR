@@ -318,7 +318,7 @@ func (u CatalogUseCase) Stage(ctx context.Context, workspace string, request Ins
 		}
 		args = append(args, arg)
 	}
-	files, err := validateForge(staged.Tool.Name, staged.Tool.Description, staged.Tool.InputSchema, staged.Tool.Program, args, staged.Files)
+	files, err := validateForgeTool(staged.Tool.Name, staged.Tool.Description, staged.Tool.InputSchema, staged.Tool.Program, args, staged.Files, 0)
 	if err != nil {
 		return StagedTool{}, fmt.Errorf("catalog %s's %s %s is not a valid tool: %v", state.Name, entry.Name, entry.Version, err)
 	}
