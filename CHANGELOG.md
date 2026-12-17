@@ -2,6 +2,16 @@
 
 Every release of AXLR, newest first. Tags follow [semantic versioning](https://semver.org/) at 0.x: a minor version may change behaviour, and each such change is listed under **Changed (breaking)** with what to do. The [deprecation policy](docs/product.md#deprecation-policy) says how much notice a change gets. GitHub writes each release's notes from its merged pull requests; this file is the curated record.
 
+## 0.20.20 — 2026-12-17
+
+### Added
+- Configuration profiles: `AXLR_PROFILE=<name>` or `--profile <name>` reads `settings.json` and `mcp.json` from `<config>/axlr/profiles/<name>/`, so a group of bots, a project or a second way of working has a configuration of its own. `credentials.json` stays shared; a profile that does not exist is refused (#309).
+- `axlr_forge_tool` accepts an optional `timeout_ms` (#308).
+
+### Fixed
+- A `local_models` entry whose `api_key_env` is not set no longer stops the launch: it is printed as unavailable, the other models work, and a request to it fails naming the variable (#309).
+- Built with Go 1.26.12 and golang.org/x/net 0.64.0 (GO-2026-7039, GO-2026-7049, GO-2026-7051, GO-2026-7052) (#309).
+
 ## 0.20.19 — 2026-12-01
 
 ### Changed
