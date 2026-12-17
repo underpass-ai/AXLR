@@ -66,20 +66,19 @@ func runSkillsCommand(ctx context.Context, args []string, getenv func(string) st
 }
 
 func openSkillsEnvironment(ctx context.Context, getenv func(string) string, stateDir string) (skillsEnvironment, error) {
-	configBase, stateBase := getenv("XDG_CONFIG_HOME"), getenv("XDG_STATE_HOME")
-	home := getenv("HOME")
-	if !filepath.IsAbs(configBase) || !filepath.IsAbs(stateBase) {
+	stateBase := getenv("XDG_STATE_HOME")
+	if !filepath.IsAbs(stateBase) {
+		home := getenv("HOME")
 		if !filepath.IsAbs(home) {
 			return skillsEnvironment{}, errors.New("absolute HOME, or XDG_CONFIG_HOME and XDG_STATE_HOME, is required")
 		}
-		if !filepath.IsAbs(configBase) {
-			configBase = filepath.Join(home, ".config")
-		}
-		if !filepath.IsAbs(stateBase) {
-			stateBase = filepath.Join(home, ".local", "state")
-		}
+		stateBase = filepath.Join(home, ".local", "state")
 	}
-	store, err := storage.NewUserSettingsStore(filepath.Join(configBase, "axlr", "settings.json"), storage.DefaultUserSettings())
+	config, err := resolveConfigDir(getenv)
+	if err != nil {
+		return skillsEnvironment{}, err
+	}
+	store, err := storage.NewUserSettingsStore(config.settings(), storage.DefaultUserSettings())
 	if err != nil {
 		return skillsEnvironment{}, err
 	}

@@ -83,7 +83,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, launch 
 	var continueFlag bool
 	flags.BoolVar(&continueFlag, "c", false, "continue the workspace's most recent session (same as --continue)")
 	flags.BoolVar(&continueFlag, "continue", false, "continue the workspace's most recent session, not archived and not a plan task")
-	mcpConfigFlag := flags.String("mcp-config", "", "absolute MCP configuration path (default $XDG_CONFIG_HOME/axlr/mcp.json)")
+	mcpConfigFlag := flags.String("mcp-config", "", "absolute MCP configuration path (default $XDG_CONFIG_HOME/axlr/mcp.json, or the profile's)")
+	profileFlag := flags.String("profile", "", "configuration profile: settings.json and mcp.json from $XDG_CONFIG_HOME/axlr/profiles/<name> (overrides AXLR_PROFILE)")
 	kmpStoreFlag := flags.String("kmp-store", "", "absolute directory of the KMP store this launch opens, over mcp.json's pin and the workspace's checkout; a program that runs executions gives each bot its own (docs/runtime-contract.md)")
 	repairFlag := flags.String("repair", "", "start a repair of the configured repository in a fresh clone: a failure brief or #issue")
 	improveFlag := flags.String("improve", "", "start an improvement of the configured repository in a fresh clone: an improvement brief or #issue; the merge waits for you")
@@ -114,6 +115,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, launch 
 	if flags.NArg() != 0 {
 		return fail(errors.New("positional arguments are not accepted"))
 	}
+	getenv = withProfile(getenv, *profileFlag)
 	if *importFlag != "" && (*sessionFlag != "" || continueFlag || *repairFlag != "" || *improveFlag != "") {
 		return fail(errors.New("--import resumes the imported session; it cannot be combined with --session, --continue, --repair or --improve"))
 	}
@@ -245,15 +247,11 @@ func run(ctx context.Context, args []string, getenv func(string) string, launch 
 	fmt.Fprintln(stderr, "axlr-tui: diagnostics:", tracePath)
 	_ = trace.Record(application.DiagnosticEvent{Stage: application.DiagnosticStartup})
 	defer trace.Record(application.DiagnosticEvent{Stage: application.DiagnosticShutdown})
-	configBase := getenv("XDG_CONFIG_HOME")
-	if !filepath.IsAbs(configBase) {
-		home := getenv("HOME")
-		if !filepath.IsAbs(home) {
-			return fail(errors.New("absolute HOME or XDG_CONFIG_HOME is required for settings"))
-		}
-		configBase = filepath.Join(home, ".config")
+	config, err := resolveConfigDir(getenv)
+	if err != nil {
+		return fail(err)
 	}
-	settingsPath := filepath.Join(configBase, "axlr", "settings.json")
+	settingsPath := config.settings()
 	initialSettings := storage.DefaultUserSettings()
 	firstRun := false
 	if _, statErr := os.Lstat(settingsPath); errors.Is(statErr, os.ErrNotExist) {
@@ -315,9 +313,12 @@ func run(ctx context.Context, args []string, getenv func(string) string, launch 
 		return fail(err)
 	}
 	fmt.Fprintln(stderr, "axlr-tui: settings:", settingsPath)
+	if config.profile != "" {
+		fmt.Fprintln(stderr, "axlr-tui: profile:", config.profile)
+	}
 	// OPENROUTER_API_KEY wins; otherwise the key the setup saved.
 	if key == "" {
-		credentials, credentialsErr := storage.CredentialsStore{Path: filepath.Join(configBase, "axlr", "credentials.json")}.Load()
+		credentials, credentialsErr := storage.CredentialsStore{Path: config.credentials()}.Load()
 		if credentialsErr != nil {
 			return fail(credentialsErr)
 		}
@@ -326,7 +327,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, launch 
 	}
 	if getenv("TYPESAFE_API_KEY") == "" {
 		// Jev's key the setup saved; the variable wins when set.
-		if credentials, credentialsErr := (storage.CredentialsStore{Path: filepath.Join(configBase, "axlr", "credentials.json")}).Load(); credentialsErr == nil && credentials.TypeSafeAPIKey != "" {
+		if credentials, credentialsErr := (storage.CredentialsStore{Path: config.credentials()}).Load(); credentialsErr == nil && credentials.TypeSafeAPIKey != "" {
 			saved, inner := credentials.TypeSafeAPIKey, getenv
 			getenv = func(name string) string {
 				if name == "TYPESAFE_API_KEY" {
@@ -474,14 +475,17 @@ func run(ctx context.Context, args []string, getenv func(string) string, launch 
 		remote = client
 		remoteCatalog = catalog.ModelCatalog{APIKey: key, HTTPClient: clientHTTP}
 	}
-	routes, err := locals.Connect(clientHTTP)
+	routes, unavailable, err := locals.Connect(clientHTTP)
 	if err != nil {
 		return fail(err)
+	}
+	for _, missing := range unavailable {
+		fmt.Fprintln(stderr, "axlr-tui: unavailable:", missing)
 	}
 	router := localmodels.Router{Default: remote, Routes: routes}
 	configPath := *mcpConfigFlag
 	if configPath == "" {
-		configPath = filepath.Join(configBase, "axlr", "mcp.json")
+		configPath = config.mcp()
 	} else if _, err := os.Stat(configPath); err != nil {
 		return fail(err)
 	}

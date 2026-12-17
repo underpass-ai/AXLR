@@ -59,20 +59,31 @@ func NewLocalModels(settings storage.UserSettings, getenv func(string) string) L
 // so their requests pass through the same diagnostics transport: a chat
 // completions client, or the native Anthropic or OpenAI Responses client the
 // entry's api names.
-func (s LocalModels) Connect(httpClient *http.Client) (map[root.ModelID]localmodels.Route, error) {
+//
+// A model whose api_key_env is not set does not stop the launch: the other
+// models work, that one answers every request with the error that names the
+// variable, and Unavailable says which it was so the launch can print it. One
+// entry added for a person's console once stopped every bot that shared the
+// settings, for days and unnoticed. Any other mistake in an entry still
+// refuses the launch.
+func (s LocalModels) Connect(httpClient *http.Client) (map[root.ModelID]localmodels.Route, []error, error) {
 	routes := make(map[root.ModelID]localmodels.Route, len(s.Models))
+	var unavailable []error
 	for _, local := range s.Models {
 		id := root.ModelID(local.ID)
 		client, err := connect(local, s.Keys[id], httpClient)
 		if err != nil {
 			if local.APIKeyEnv != "" && s.Keys[id] == "" {
-				return nil, fmt.Errorf("local model %s: %w (set %s)", local.ID, err, local.APIKeyEnv)
+				missing := fmt.Errorf("local model %s: %w (set %s)", local.ID, err, local.APIKeyEnv)
+				unavailable = append(unavailable, missing)
+				routes[id] = localmodels.Route{Client: localmodels.Unavailable{Err: missing}, Upstream: root.ModelID(local.UpstreamModel())}
+				continue
 			}
-			return nil, fmt.Errorf("local model %s: %w", local.ID, err)
+			return nil, nil, fmt.Errorf("local model %s: %w", local.ID, err)
 		}
 		routes[id] = localmodels.Route{Client: client, Upstream: root.ModelID(local.UpstreamModel()), NoStream: !local.Streams()}
 	}
-	return routes, nil
+	return routes, unavailable, nil
 }
 
 func connect(local storage.LocalModel, key string, httpClient *http.Client) (localmodels.Client, error) {
