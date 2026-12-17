@@ -196,7 +196,8 @@ func TestEquipFollowsSettingsAndMemory(t *testing.T) {
 
 // Connect builds the client each entry's api names: chat completions by
 // default, the native Anthropic and OpenAI Responses clients otherwise; a
-// remote entry without its key stops the launch naming the variable.
+// remote entry without its key leaves the others working and answers every
+// request with the error that names the variable.
 func TestLocalModelsConnectByAPI(t *testing.T) {
 	setup := NewLocalModels(storage.UserSettings{LocalModels: []storage.LocalModel{
 		{ID: "local/qwen", URL: "http://127.0.0.1:8080/v1", ContextTokens: 65536},
@@ -205,9 +206,9 @@ func TestLocalModelsConnectByAPI(t *testing.T) {
 	}}, func(name string) string {
 		return map[string]string{"ANTHROPIC_API_KEY": "sk-ant-x", "OPENAI_API_KEY": "sk-proj-x"}[name]
 	})
-	routes, err := setup.Connect(&http.Client{})
-	if err != nil {
-		t.Fatal(err)
+	routes, unavailable, err := setup.Connect(&http.Client{})
+	if err != nil || len(unavailable) != 0 {
+		t.Fatal(err, unavailable)
 	}
 	for id, want := range map[root.ModelID]string{"local/qwen": "*openrouter.Client", "anthropic/sonnet": "*anthropic.Client", "openai/gpt": "*openai.Client"} {
 		if got := fmt.Sprintf("%T", routes[id].Client); got != want {
@@ -218,10 +219,30 @@ func TestLocalModelsConnectByAPI(t *testing.T) {
 		t.Fatalf("routes %+v keys %+v", routes, setup.KeyEnvs)
 	}
 	missing := NewLocalModels(storage.UserSettings{LocalModels: []storage.LocalModel{
+		{ID: "local/qwen", URL: "http://127.0.0.1:8080/v1", ContextTokens: 65536},
 		{ID: "anthropic/sonnet", URL: "https://api.anthropic.com", API: "anthropic", APIKeyEnv: "ANTHROPIC_API_KEY", ContextTokens: 200000},
 	}}, func(string) string { return "" })
-	if _, err := missing.Connect(&http.Client{}); err == nil || !strings.Contains(err.Error(), "set ANTHROPIC_API_KEY") {
-		t.Fatalf("missing key: %v", err)
+	routes, unavailable, err = missing.Connect(&http.Client{})
+	if err != nil || len(unavailable) != 1 || !strings.Contains(unavailable[0].Error(), "set ANTHROPIC_API_KEY") {
+		t.Fatalf("missing key: %v %v", err, unavailable)
+	}
+	if got := fmt.Sprintf("%T", routes["local/qwen"].Client); got != "*openrouter.Client" {
+		t.Fatalf("the model with no key took the other one down: %s", got)
+	}
+	if _, err := routes["anthropic/sonnet"].Client.Complete(context.Background(), root.CompletionRequest{}); err == nil || !strings.Contains(err.Error(), "set ANTHROPIC_API_KEY") {
+		t.Fatalf("request to the model with no key: %v", err)
+	}
+	if _, err := routes["anthropic/sonnet"].Client.Stream(context.Background(), root.CompletionRequest{}, nil); err == nil || !strings.Contains(err.Error(), "set ANTHROPIC_API_KEY") {
+		t.Fatalf("stream to the model with no key: %v", err)
+	}
+	if !missing.KeyEnvs["ANTHROPIC_API_KEY"] {
+		t.Fatal("a variable with no value must still be refused to plugins")
+	}
+	plain := NewLocalModels(storage.UserSettings{LocalModels: []storage.LocalModel{
+		{ID: "local/far", URL: "http://10.1.2.3:8000/v1", ContextTokens: 65536},
+	}}, func(string) string { return "" })
+	if _, _, err := plain.Connect(&http.Client{}); err == nil {
+		t.Fatal("a remote server over http must still refuse the launch")
 	}
 }
 

@@ -30,6 +30,24 @@ Files in `<config>`:
 
 `approvals.json` is looked up beside the MCP configuration in use, so `--mcp-config /other/dir/mcp.json` reads `/other/dir/approvals.json`. `engines/` and `plugins/` are created beside the MCP configuration as well. `settings.json` and `credentials.json` always come from `<config>`: `--mcp-config` selects connections, not another settings file.
 
+### Profiles
+
+A profile is a configuration of its own: its own `settings.json` and `mcp.json`, so that changing one never breaks another. Give each group of bots, each project or a second way of working its own. Name it with `AXLR_PROFILE=<name>` or `--profile <name>` (the flag wins); every command reads it, `axlr-tui setup` and `axlr-tui skills` included.
+
+| | Without a profile | With `--profile qa` |
+|:--|:--|:--|
+| `settings.json`, `mcp.json`, `engines/`, `plugins/` | `<config>/` | `<config>/profiles/qa/` |
+| `credentials.json` | `<config>/` | `<config>/` (shared) |
+| State and data | `<state>`, `<data>` | the same |
+
+A name is lower-case letters, digits, `-` and `_`, at most 63 characters. The directory must exist: a misspelt name stops the launch (`profile qa does not exist: create …`) rather than starting from an empty configuration. To start a profile from the default one, copy it:
+
+```bash
+mkdir -p ~/.config/axlr/profiles/qa && cp ~/.config/axlr/settings.json ~/.config/axlr/profiles/qa/
+```
+
+Nothing is merged: a profile does not see the default `settings.json`. The launch prints `axlr-tui: profile: <name>` beside the settings path.
+
 Files in `<state>` and `<data>` are AXLR's own records, not configuration, but they are part of the picture:
 
 | Path | Contents |

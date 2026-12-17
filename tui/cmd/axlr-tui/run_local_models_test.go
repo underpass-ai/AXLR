@@ -69,10 +69,6 @@ func TestRunRefusesLocalModelSetupErrors(t *testing.T) {
 		args     []string
 		want     string
 	}{
-		"remote server without key": {
-			settings: `{"local_models":[{"id":"local/far","url":"https://models.example.test/v1","api_key_env":"FAR_KEY","context_tokens":65536}]}`,
-			want:     "FAR_KEY",
-		},
 		"remote server over http": {
 			settings: `{"local_models":[{"id":"local/far","url":"http://10.1.2.3:8000/v1","context_tokens":65536}]}`,
 			want:     "https",
@@ -185,5 +181,27 @@ func TestJevInfoCarriesThePolicy(t *testing.T) {
 	}
 	if jevInfo(compose.Jev{}) != (terminal.JevInfo{}) {
 		t.Fatal("Jev off has info")
+	}
+}
+
+// A model whose key is not set stops nothing but itself: the launch says
+// which and why, every other model works, and a run that uses it fails
+// naming the variable.
+func TestRunKeepsGoingWithoutTheKeyOfAModelItDoesNotUse(t *testing.T) {
+	far := `{"local_models":[{"id":"local/far","url":"https://models.example.test/v1","api_key_env":"FAR_KEY","context_tokens":65536}]}`
+	env := cliEnv(t)
+	writeSettings(t, env, far)
+	var output bytes.Buffer
+	called := false
+	code := run(context.Background(), []string{"--root", t.TempDir(), "--model", "test/model"}, func(k string) string { return env[k] }, func(tea.Model) error { called = true; return nil }, &output)
+	if code != 0 || !called || !strings.Contains(output.String(), "unavailable: local model local/far") || !strings.Contains(output.String(), "FAR_KEY") {
+		t.Fatalf("code=%d called=%v output=%s", code, called, &output)
+	}
+
+	env = cliEnv(t)
+	writeSettings(t, env, far)
+	code, _, stderr := execRun(t, env, "--root", t.TempDir(), "--model", "local/far", "--exec", "hello", "--json")
+	if code == 0 || !strings.Contains(stderr, "FAR_KEY") {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
 	}
 }

@@ -22,7 +22,7 @@ func resolveSetupPaths(getenv func(string) string, mcpConfig string) (setupPaths
 		}
 		return filepath.Join(append([]string{home}, fallback...)...), nil
 	}
-	config, err := base("XDG_CONFIG_HOME", ".config")
+	config, err := resolveConfigDir(getenv)
 	if err != nil {
 		return setupPaths{}, err
 	}
@@ -31,11 +31,11 @@ func resolveSetupPaths(getenv func(string) string, mcpConfig string) (setupPaths
 		return setupPaths{}, err
 	}
 	if mcpConfig == "" {
-		mcpConfig = filepath.Join(config, "axlr", "mcp.json")
+		mcpConfig = config.mcp()
 	}
 	return setupPaths{
-		settings:    filepath.Join(config, "axlr", "settings.json"),
-		credentials: filepath.Join(config, "axlr", "credentials.json"),
+		settings:    config.settings(),
+		credentials: config.credentials(),
 		mcp:         mcpConfig,
 		data:        data,
 	}, nil

@@ -118,10 +118,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	// local_models routes a model to its own OpenAI-compatible server,
 	// local or remote over HTTPS with its api_key_env.
 	locals := compose.NewLocalModels(settings, os.Getenv)
-	routes, err := locals.Connect(httpClient)
+	routes, unavailable, err := locals.Connect(httpClient)
 	if err != nil {
 		fmt.Fprintln(stderr, "axlr-serve:", err)
 		return 1
+	}
+	for _, missing := range unavailable {
+		fmt.Fprintln(stderr, "axlr-serve: unavailable:", missing)
 	}
 	calibration, err := storage.NewTokenCalibration(filepath.Join(cfg.StateDir, "bytes-per-token.json"))
 	if err != nil {
