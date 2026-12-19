@@ -1,0 +1,173 @@
+package application
+
+import (
+	"context"
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+
+	root "github.com/underpass-ai/AXLR/domain"
+	"github.com/underpass-ai/AXLR/tui/domain"
+)
+
+// growingTurn drives one turn as the agent's loop does on a local model:
+// each request answers with one read, and its result, a page of pageBytes,
+// joins the transcript before the next request. The server reports a
+// prompt a few percent above the console's count, varying from request to
+// request, so the learned factor moves as it does on a real server. It
+// returns every request sent and the session.
+func growingTurn(t *testing.T, cap, requests, pageBytes int) ([]root.CompletionRequest, domain.Session) {
+	t.Helper()
+	session := turnSession(t)
+	if err := session.BeginTurn("Read every source file and list its constants", turnTools()); err != nil {
+		t.Fatal(err)
+	}
+	counter := &byteCounter{}
+	var sent []root.CompletionRequest
+	useCase := ContinueTurnUseCase{
+		Store: &memoryStore{}, Successor: &successorStub{}, Tokens: counter, TurnToolCalls: 256,
+		Scale: &TokenScale{}, Cuts: &LocalContextCuts{},
+		LocalModel: func(root.ModelID) bool { return true },
+		ContextCap: func(root.ModelID) int { return cap },
+		Windows:    windowsFunc(func(root.ModelID) domain.ContextWindow { return domain.ContextWindow(cap / 3 * 4) }),
+		Models: streamFunc(func(_ context.Context, req root.CompletionRequest, _ func(root.Text) error) (root.CompletionResult, error) {
+			tokens := RequestTokens(counter, req.Messages[0], req.Tools, req.Messages[1:])
+			if tokens > cap {
+				t.Fatalf("request %d sent %d tokens, the cap is %d", len(sent)+1, tokens, cap)
+			}
+			sent = append(sent, req)
+			result := assistant("", call(root.ToolCallID(fmt.Sprintf("read-%03d", len(sent))), "read"))
+			result.Usage = &root.TokenUsage{PromptTokens: tokens * (100 + []int{0, 3, 1, 4, 2}[len(sent)%5]) / 100}
+			return result, nil
+		}),
+	}
+	for i := 1; i <= requests; i++ {
+		if err := useCase.Execute(context.Background(), &session, ignoreEvent); err != nil {
+			t.Fatalf("request %d: %v", i, err)
+		}
+		page := root.Text(fmt.Sprintf("file-%03d ", i) + strings.Repeat("const value = 42; ", pageBytes/18))
+		if err := session.RecordToolOutcome(root.ToolCallID(fmt.Sprintf("read-%03d", i)), domain.DecisionApprove, domain.ToolOutcome{Content: page}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return sent, session
+}
+
+// withoutNote is a request's messages without the console's note at its
+// tail, which only the request that cut carries.
+func withoutNote(messages []root.Message) []root.Message {
+	if n := len(messages); n > 0 && messages[n-1].Role == root.RoleUser && strings.HasPrefix(string(messages[n-1].Content), "[AXLR] To fit") {
+		return messages[:n-1]
+	}
+	return messages
+}
+
+// firstDifference is the first index at which next does not repeat
+// previous byte for byte, or len(previous) when it repeats all of it.
+func firstDifference(previous, next []root.Message) int {
+	for i, message := range previous {
+		if i >= len(next) || !reflect.DeepEqual(message, next[i]) {
+			return i
+		}
+	}
+	return len(previous)
+}
+
+// shortenedUntil is the index after the last tool result the request sent
+// shortened, against the transcript; 0 when it shortened none.
+func shortenedUntil(req root.CompletionRequest, transcript []root.Message) int {
+	until := 0
+	for i, message := range req.Messages[1:] {
+		if message.Role == root.RoleTool && i < len(transcript) && message.Content != transcript[i].Content {
+			until = i + 2
+		}
+	}
+	return until
+}
+
+// Issue #313: each cut cost about 46 s of first token on a local model, and
+// two cuts came five requests apart. A cut now goes down to the low
+// watermark, half the cap, and the next requests send it unchanged: only
+// the new results follow it.
+func TestLocalContextCutsOnceToTheLowWatermarkAndThenOnlyAppends(t *testing.T) {
+	const cap, requests = 60000, 45
+	sent, _ := growingTurn(t, cap, requests, 12<<10)
+	counter := &byteCounter{}
+	var cuts []int
+	for k := 1; k < len(sent); k++ {
+		previous, next := withoutNote(sent[k-1].Messages), sent[k].Messages
+		if sent[k-1].Messages[0].Content != next[0].Content || fmt.Sprint(sent[k-1].Tools) != fmt.Sprint(sent[k].Tools) {
+			t.Fatalf("request %d changed the guidance or the tools", k+1)
+		}
+		if firstDifference(previous, next) == len(previous) {
+			continue
+		}
+		cuts = append(cuts, k)
+		if tokens := RequestTokens(counter, next[0], sent[k].Tools, withoutNote(next)[1:]); tokens > cap/2 {
+			t.Errorf("the cut of request %d stopped at %d tokens, above the low watermark %d", k+1, tokens, cap/2)
+		}
+	}
+	if len(cuts) == 0 {
+		t.Fatal("the turn outgrew the cap and nothing was cut")
+	}
+	for i := 1; i < len(cuts); i++ {
+		if apart := cuts[i] - cuts[i-1]; apart < 6 {
+			t.Errorf("cuts at requests %d and %d, %d apart", cuts[i-1]+1, cuts[i]+1, apart)
+		}
+	}
+}
+
+// Across a cut the request keeps, byte for byte, the guidance, the tools,
+// the prompt and every message before the first result it shortens, and a
+// later cut never rewrites what an earlier one sent: a local server reuses
+// its prefix cache up to there.
+func TestLocalContextCutKeepsThePrefixBeforeTheFirstShortenedResult(t *testing.T) {
+	const cap, requests = 60000, 45
+	sent, session := growingTurn(t, cap, requests, 12<<10)
+	transcript := session.Messages()
+	previousUntil := 0
+	for k := 1; k < len(sent); k++ {
+		previous, next := withoutNote(sent[k-1].Messages), sent[k].Messages
+		differs := firstDifference(previous, next)
+		if differs == len(previous) {
+			continue
+		}
+		if differs < 2 {
+			t.Fatalf("the cut of request %d rewrote the guidance or the prompt", k+1)
+		}
+		if next[differs].Role != root.RoleTool || next[differs].Content == transcript[differs-1].Content {
+			t.Fatalf("the cut of request %d first differs at message %d, which it did not shorten", k+1, differs)
+		}
+		if differs < previousUntil {
+			t.Fatalf("the cut of request %d rewrote message %d, before %d where the previous cut stopped", k+1, differs, previousUntil)
+		}
+		previousUntil = shortenedUntil(sent[k], transcript)
+	}
+	if previousUntil == 0 {
+		t.Fatal("the turn outgrew the cap and nothing was cut")
+	}
+}
+
+// A cut only moves forward, a nil memory remembers nothing, and past its
+// bound the memory forgets a session rather than grow.
+func TestLocalContextCutsRememberForwardAndStayBounded(t *testing.T) {
+	var none *LocalContextCuts
+	none.remember("a", 5)
+	if none.at("a") != 0 {
+		t.Fatal("a nil memory remembered a cut")
+	}
+	cuts := &LocalContextCuts{}
+	cuts.remember("a", 9)
+	cuts.remember("a", 4)
+	cuts.remember("a", 0)
+	if got := cuts.at("a"); got != 9 {
+		t.Fatalf("cut at %d, want 9: a cut only moves forward", got)
+	}
+	for i := range localContextCutsKept + 10 {
+		cuts.remember(domain.SessionID(fmt.Sprintf("s%04d", i)), 1)
+	}
+	if len(cuts.until) > localContextCutsKept {
+		t.Fatalf("%d sessions remembered, bound %d", len(cuts.until), localContextCutsKept)
+	}
+}

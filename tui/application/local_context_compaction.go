@@ -12,47 +12,113 @@ import (
 	"github.com/underpass-ai/AXLR/tui/domain"
 )
 
-// compactLocalRequest first tries summarizing closed turns. If the live turn
-// still does not fit, progressively shorten its finished tool results, and
-// last fold its oldest steps into one note (foldActiveTurn).
-func (u ContinueTurnUseCase) compactLocalRequest(req root.CompletionRequest, original []root.Message, projection *domain.ContextProjection, budget domain.ContextBudget, cap int) (root.CompletionRequest, int, error) {
-	fitted, counted, err := u.compactLocalHistory(req, original, projection, budget, cap)
-	var full *LocalContextLimitError
-	if !errors.As(err, &full) {
-		return fitted, counted, err
-	}
+// localCutExcerptBytes is what each result a cut shortens keeps: the
+// compaction ladder's 2 KiB tier, one size for every cut, so a result once
+// shortened is never shortened again and the text the next requests send
+// for it does not change. The 188 files of issue #313 averaged 4.5 KB: a
+// cut keeps the start of each and saves more than half of it.
+const localCutExcerptBytes = 2 << 10
 
-	first := max(projection.CutIndex, activeTurnStart(original))
+// localLowWater is where a cut aims: half the cap. A cut re-reads the
+// prompt from the first result it shortens, so the room it leaves sets how
+// often that cost comes back. On 19 December 2026 a 262K window (cap
+// 196,608) grew by about 11K tokens a request; cuts that stopped just under
+// the cap, at 145K to 151K, came five requests apart and cost ~46 s of
+// first token each (issue #313). Half the cap leaves ~98K tokens, nine
+// requests at that rate, and ContextBudgetForPrompt's low watermark is half
+// its ceiling for the same reason. A cut that cannot reach it but fits the
+// cap is still sent.
+func localLowWater(cap int) int { return cap / 2 }
+
+// localFit is what fitting a local model's request did.
+type localFit struct {
+	// Until is where its cut stopped (LocalContextCuts): every finished
+	// result before it went out shortened.
+	Until int
+}
+
+// compactLocalRequest fits a local model's request under cap. It sends
+// first the cut the session's last request sent, the results before until
+// shortened, and the rest whole; when that no longer fits, it cuts on from
+// there, oldest result first, down to the low watermark. Only past the
+// last result does it summarize closed turns, shorten the live turn's
+// results further and last fold its oldest steps into one note
+// (foldActiveTurn).
+func (u ContinueTurnUseCase) compactLocalRequest(req root.CompletionRequest, original []root.Message, projection *domain.ContextProjection, budget domain.ContextBudget, cap, until int) (root.CompletionRequest, int, localFit, error) {
+	counted := RequestTokens(u.Tokens, req.Messages[0], req.Tools, req.Messages[1:])
+	fit := localFit{Until: until}
+	candidate, remaining := req, counted
 	offset := len(req.Messages) - len(original)
-	if first+offset < 1 {
-		return fitted, counted, err
-	}
 	callNames := make(map[root.ToolCallID]root.ToolName)
-	for _, message := range original[first:] {
+	for _, message := range original {
 		for _, call := range message.ToolCalls {
 			callNames[call.ID] = call.Name
 		}
 	}
-	candidate := req
 	candidate.Messages = append([]root.Message(nil), req.Messages...)
-	remaining := counted
+	// shorten cuts the finished result at index to size and reports the
+	// tokens it saved.
+	shorten := func(index, size int) int {
+		message := original[index]
+		name := callNames[message.ToolCallID]
+		// Discovery results supply exact argument schemas used by the model.
+		if message.Role != root.RoleTool || name == "" || name == "axlr_tools" || index+offset < 1 {
+			return 0
+		}
+		content, clipErr := projectToolContentIn(string(message.Content), index, size, excerptCompacted, name)
+		if clipErr != nil {
+			return 0 // The original may carry required protocol controls.
+		}
+		projected := &candidate.Messages[index+offset]
+		saved := u.Tokens.Count(string(projected.Content)) - u.Tokens.Count(content)
+		if saved <= 0 {
+			return 0
+		}
+		projected.Content = root.Text(content)
+		return saved
+	}
+	fitted := func() (root.CompletionRequest, int, localFit, error) {
+		projection.Messages = candidate.Messages[1:]
+		projection.ProjectedBytes = ModelMessagesBytes(projection.Messages)
+		projection.TurnCompacted = true
+		return candidate, remaining, fit, nil
+	}
+	if from := localCutStart(original, projection); from >= 0 {
+		for i := from; i < min(until, len(original)); i++ {
+			remaining -= shorten(i, localCutExcerptBytes)
+		}
+		if remaining < counted && u.Scale.Estimate(req.Model, remaining) <= cap {
+			// The last cut still fits: the request repeats the last one
+			// and adds what came after it.
+			return fitted()
+		}
+		next := max(until, from)
+		for ; next < len(original) && u.Scale.Estimate(req.Model, remaining) > localLowWater(cap); next++ {
+			remaining -= shorten(next, localCutExcerptBytes)
+		}
+		fit.Until = next
+		if remaining < counted && u.Scale.Estimate(req.Model, remaining) <= cap {
+			return fitted()
+		}
+	}
+	// Every result is shortened and the request still does not fit: closed
+	// turns give way to one checkpoint.
+	var full *LocalContextLimitError
+	result, resultCount, err := u.compactLocalHistory(candidate, original, projection, budget, cap)
+	if !errors.As(err, &full) {
+		if err == nil && remaining < counted {
+			projection.TurnCompacted = true
+		}
+		return result, resultCount, fit, err
+	}
+	first := max(projection.CutIndex, activeTurnStart(original))
+	if first+offset < 1 {
+		return result, resultCount, fit, err
+	}
 	for _, limit := range toolResultCompactionLimits {
 		changed := false
-		for i, message := range original[first:] {
-			name := callNames[message.ToolCallID]
-			// Discovery results supply exact argument schemas used by the model.
-			if message.Role != root.RoleTool || name == "" || name == "axlr_tools" {
-				continue
-			}
-			index := first + i
-			content, clipErr := projectToolContentIn(string(message.Content), index, limit, excerptCompacted, name)
-			if clipErr != nil {
-				continue // The original may carry required protocol controls.
-			}
-			projected := &candidate.Messages[index+offset]
-			saved := u.Tokens.Count(string(projected.Content)) - u.Tokens.Count(content)
-			if saved > 0 {
-				projected.Content = root.Text(content)
+		for i := first; i < len(original); i++ {
+			if saved := shorten(i, limit); saved > 0 {
 				remaining -= saved
 				changed = true
 			}
@@ -61,25 +127,36 @@ func (u ContinueTurnUseCase) compactLocalRequest(req root.CompletionRequest, ori
 			continue
 		}
 		if u.Scale.Estimate(req.Model, remaining) <= cap {
-			projection.Messages = candidate.Messages[1:]
-			projection.ProjectedBytes = ModelMessagesBytes(projection.Messages)
-			projection.TurnCompacted = true
-			return candidate, remaining, nil
+			return fitted()
 		}
-		fitted, counted, err = u.compactLocalHistory(candidate, original, projection, budget, cap)
+		result, resultCount, err = u.compactLocalHistory(candidate, original, projection, budget, cap)
 		if !errors.As(err, &full) {
 			if err == nil {
 				projection.TurnCompacted = true
 			}
-			return fitted, counted, err
+			return result, resultCount, fit, err
 		}
 	}
 	// Shortened results still do not fit: the oldest steps of the turn fold
 	// into one note and the latest stay whole.
 	if folded, foldedCount, ok := u.foldActiveTurn(req, candidate, original, projection, budget, cap); ok {
-		return folded, foldedCount, nil
+		return folded, foldedCount, fit, nil
 	}
-	return fitted, counted, err
+	return result, resultCount, fit, err
+}
+
+// localCutStart is the first transcript index a cut may shorten: the one
+// after the prompt of the turn in progress, or the projection's own cut
+// when it dropped turns; -1 when no message can be shortened.
+func localCutStart(original []root.Message, projection *domain.ContextProjection) int {
+	start := activeTurnStart(original)
+	if projection.DroppedMessages > 0 {
+		start = max(start, projection.CutIndex)
+	}
+	if start+1 >= len(original) {
+		return -1
+	}
+	return start + 1
 }
 
 // compactLocalHistory replaces complete older turns with a bounded extractive
