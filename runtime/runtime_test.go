@@ -469,6 +469,12 @@ func TestAnExecStoppedAtItsTimeoutReturnsItsOutputAndHowToRetry(t *testing.T) {
 	if !strings.Contains(string(encoded), `"timed_out":true`) {
 		t.Fatalf("contract: %s", encoded)
 	}
+	// At the longest timeout allowed, more time is not on offer.
+	capped, _ := newTestExecutor(t, Config{Root: t.TempDir(), MaxTimeout: 300 * time.Millisecond})
+	r = capped.Execute(context.Background(), dto.Request{ProtocolVersion: 1, RequestID: "t", Tool: "exec", Arguments: json.RawMessage(`{"program":"/bin/sh","args":["-c","sleep 30"],"timeout_ms":300}`)})
+	if r.Status != "timed_out" || r.Error == nil || strings.Contains(r.Error.Message, "larger") || !strings.Contains(r.Error.Message, "longest timeout_ms allowed") {
+		t.Fatalf("at the limit: %s %+v", r.Status, r.Error)
+	}
 }
 
 // What cannot be seen gone stays a timeout of unknown effect, as before: a
