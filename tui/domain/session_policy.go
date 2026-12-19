@@ -21,7 +21,7 @@ const ForbiddenOutcomePrefix = "forbidden by the execution's policy"
 // give up the work instead of adding the wrapper.
 func ForbiddenOutcome(reason string) axlr.Text {
 	if strings.Contains(reason, requiredFormMark) {
-		return axlr.Text(ForbiddenOutcomePrefix + ": " + reason + ". The policy runs this program only in that form: run it again in the required form, as plain words the console can read; every other form is refused, through any tool.")
+		return axlr.Text(ForbiddenOutcomePrefix + ": " + reason + ". The policy runs this program only in that form: run it again in the required form, as plain words the console can read, and do not run the program through another tool.")
 	}
 	return axlr.Text(ForbiddenOutcomePrefix + ": " + reason + ". This refusal is final for this execution: do not try the same through another tool; tell the user what was refused.")
 }

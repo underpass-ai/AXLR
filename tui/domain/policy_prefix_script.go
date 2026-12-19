@@ -102,7 +102,8 @@ func (r *scriptReader) step() error {
 		return unreadableScript{"command substitution"}
 	case c == '$':
 		return r.dollar(false)
-	case c == ' ' || c == '\t' || c == '\r':
+	case c == ' ' || c == '\t':
+		// A carriage return is no blank to sh: flock /l<CR> locks "/l\r".
 		r.endWord()
 		r.at++
 	case c == '\n' || c == ';' || c == '|' || c == ')':
@@ -282,7 +283,7 @@ func (r *scriptReader) brace() error {
 	end, depth, expands := r.at, 0, false
 	for ; end < len(r.in); end++ {
 		c := r.in[end]
-		if strings.ContainsRune(" \t\r\n;&|()<>", c) {
+		if strings.ContainsRune(" \t\n;&|()<>", c) {
 			break
 		}
 		switch c {
@@ -319,7 +320,7 @@ func (r *scriptReader) brace() error {
 // closesBracket reports a [ with its ] later in the word: a bracket
 // pattern. A [ alone, as in [ -f x ] or [[ … ]], stands for itself.
 func (r *scriptReader) closesBracket() bool {
-	for i := r.at + 1; i < len(r.in) && !strings.ContainsRune(" \t\r\n;&|()<>", r.in[i]); i++ {
+	for i := r.at + 1; i < len(r.in) && !strings.ContainsRune(" \t\n;&|()<>", r.in[i]); i++ {
 		if r.in[i] == ']' {
 			return true
 		}

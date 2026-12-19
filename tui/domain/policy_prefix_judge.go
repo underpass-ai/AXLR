@@ -80,7 +80,7 @@ func judgePrefixes(rules []PrefixRule, arguments axlr.JSONValue) string {
 			return j.reason(refusal)
 		}
 	}
-	return j.reason(j.words(words, &stdin, 0))
+	return j.reason(j.words(words, nil, &stdin, 0))
 }
 
 // execCommand reads local_exec's program, args and stdin; ok is false
@@ -127,49 +127,89 @@ func snippet(text string) string {
 	return text
 }
 
-// words judges one command as its words, the program first. stdin is the
-// command's input when the judge knows it (the call's), nil inside a
-// string, where a shell that reads its input runs what the string does
-// not say.
-func (j prefixJudge) words(words []string, stdin *string, depth int) *prefixRefusal {
+// words judges one command as its words, the program first. opaque marks
+// the words whose value the outer string does not say (a variable, a
+// pattern), nil at the top. stdin is the command's input when the judge
+// knows it (the call's), nil inside a string, where a shell that reads
+// its input runs what the string does not say.
+func (j prefixJudge) words(words []string, opaque []bool, stdin *string, depth int) *prefixRefusal {
 	if len(words) == 0 {
 		return nil
 	}
 	wrapped := inTable(prefixWrappers, words[0])
 	line := strings.Join(words, " ")
+	hidden := func(i int) bool { return opaque != nil && i < len(opaque) && opaque[i] }
+	hides := func(from int) bool {
+		for i := from; i < len(words); i++ {
+			if hidden(i) {
+				return true
+			}
+		}
+		return false
+	}
+	accepted := map[int]bool{}
 	for i := 0; i < len(words); i++ {
+		named := false
 		for k := range j.rules {
 			rule := &j.rules[k]
 			if !namesProgram(words[i], rule.Program) {
 				continue
 			}
-			if rule.precedes(words, i) {
-				return nil // what follows is the program's own arguments
+			named = true
+			switch {
+			case accepted[k]:
+				// An argument of the program, which runs in its form.
+			case rule.precedes(words, i):
+				// In the form; it is the command only when nothing but a
+				// wrapper stands before it. find /l -exec flock /l cargo b
+				// \; -exec cargo t \; has the form first and cargo bare after.
+				if passThrough(words[:i-len(rule.Prefix)]) {
+					accepted[k] = true
+				}
+			case passThrough(words[:i]) || wrapped:
+				return &prefixRefusal{rule: rule, what: "this command runs " + rule.Program + " without it", detail: line}
+			default:
+				return &prefixRefusal{rule: rule, what: "the word " + rule.Program + " may run it here, for all the console knows; to find text use local_search", detail: line}
 			}
-			return &prefixRefusal{rule: rule, what: "this command runs " + rule.Program + " without it", detail: line}
+		}
+		if named {
+			continue
 		}
 		run := i == 0 || wrapped
 		base := strings.ToLower(baseName(words[i]))
 		rest := words[i+1:]
 		switch {
 		case inTable(prefixShells, base):
-			script, at, fromInput := shellInvocation(rest)
+			script, at, mode := shellInvocation(rest)
 			switch {
-			case at >= 0:
+			case mode == shellString && hidden(i+1+at):
+				return &prefixRefusal{what: "a shell string built from a variable or a pattern", detail: line}
+			case mode == shellString:
 				if refusal := j.script(script, depth+1); refusal != nil {
 					return refusal
 				}
 				i += at + 1 // the words after the string are its $0, $1, …
-			case fromInput && run && stdin == nil:
+			case !run:
+			case mode == shellInput && stdin == nil:
 				return &prefixRefusal{what: "a shell that reads its script from its input", detail: line}
-			case fromInput && run:
+			case mode == shellInput:
 				input := *stdin
 				stdin = nil
 				if refusal := j.script(input, depth+1); refusal != nil {
 					return refusal
 				}
+			case mode == shellStringMissing && stdin == nil:
+				// xargs sh -c: the string is the pipe's.
+				return &prefixRefusal{what: "a shell -c whose string comes from its input", detail: line}
+			case mode == shellStringMissing:
+				if rule := j.named(*stdin); rule != nil {
+					return &prefixRefusal{rule: rule, what: "a shell -c whose string comes from its input, and the input names " + rule.Program, detail: line}
+				}
 			}
-		case inTable(prefixInterpreters, base) && run:
+		case (inTable(prefixInterpreters, base) || base == "parallel") && run:
+			if hides(i + 1) {
+				return &prefixRefusal{what: base + " runs code built from a variable or a pattern", detail: line}
+			}
 			code := strings.Join(rest, " ")
 			if stdin != nil {
 				code += " " + *stdin
@@ -178,6 +218,9 @@ func (j prefixJudge) words(words []string, stdin *string, depth int) *prefixRefu
 				return &prefixRefusal{rule: rule, what: base + " runs code the console does not read, and it names " + rule.Program, detail: line}
 			}
 		case base == "watch":
+			if hides(i + 1) {
+				return &prefixRefusal{what: "watch runs a command built from a variable or a pattern", detail: line}
+			}
 			var command []string
 			for _, word := range rest {
 				if !strings.HasPrefix(word, "-") {
@@ -188,19 +231,88 @@ func (j prefixJudge) words(words []string, stdin *string, depth int) *prefixRefu
 				return refusal
 			}
 		case base == "flock" || base == "su" || base == "runuser" || base == "script" || base == "env":
-			for _, script := range runnerStrings(base, rest) {
+			for _, at := range runnerStrings(base, rest) {
+				script := rest[at.word][at.from:]
+				if hidden(i + 1 + at.word) {
+					return &prefixRefusal{what: base + " runs a string built from a variable or a pattern", detail: line}
+				}
 				if refusal := j.script(script, depth+1); refusal != nil {
 					return refusal
 				}
 			}
-		case (base == "xargs" || base == "parallel") && run && stdin != nil:
-			// Their input becomes the command's words.
-			if rule := j.named(*stdin); rule != nil {
-				return &prefixRefusal{rule: rule, what: base + " takes the words it runs from its input, and the input names " + rule.Program, detail: line}
+		case base == "xargs" && run:
+			if replace, program := xargsCommand(rest); replace != "" && strings.Contains(program, replace) {
+				return &prefixRefusal{what: "xargs takes the program it runs from its input", detail: line}
+			}
+			if stdin != nil {
+				// Its input becomes the command's words.
+				if rule := j.named(*stdin); rule != nil {
+					return &prefixRefusal{rule: rule, what: "xargs takes the words it runs from its input, and the input names " + rule.Program, detail: line}
+				}
 			}
 		}
 	}
 	return nil
+}
+
+// prefixPassThrough are the wrappers that run the rest of their words as
+// the command: before the required form, the form is still the command.
+var prefixPassThrough = map[string]bool{"env": true, "nice": true, "nohup": true, "time": true, "timeout": true, "sudo": true, "doas": true, "stdbuf": true, "setsid": true, "ionice": true, "chrt": true, "taskset": true, "command": true, "builtin": true, "xargs": true, "unbuffer": true, "chronic": true, "caffeinate": true}
+
+// passThrough reports words that leave the next one the command: wrappers
+// of the table above, options, assignments and numbers (nice -n 5,
+// timeout 600, env FOO=1).
+func passThrough(words []string) bool {
+	for _, word := range words {
+		if !strings.HasPrefix(word, "-") && !shellAssignment(word) && !duration(word) && !inTable(prefixPassThrough, word) {
+			return false
+		}
+	}
+	return true
+}
+
+// duration is a number, with an optional fraction and unit: 60, 1.5, 10s.
+func duration(word string) bool {
+	number := strings.TrimRight(word, "smhd")
+	if len(word)-len(number) > 1 {
+		return false
+	}
+	whole, fraction, _ := strings.Cut(number, ".")
+	digits := func(text string) bool { return strings.Trim(text, "0123456789") == "" }
+	return whole != "" && digits(whole) && digits(fraction)
+}
+
+// xargsCommand is the replace string of an xargs (-I R, -i, --replace)
+// and the first word of the command it runs.
+func xargsCommand(args []string) (string, string) {
+	replace := ""
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--":
+			if i+1 < len(args) {
+				return replace, args[i+1]
+			}
+			return replace, ""
+		case arg == "-I" && i+1 < len(args):
+			replace = args[i+1]
+			i++
+		case strings.HasPrefix(arg, "-I"):
+			replace = arg[2:]
+		case arg == "-i" || arg == "--replace":
+			replace = "{}"
+		case strings.HasPrefix(arg, "-i"):
+			replace = arg[2:]
+		case strings.HasPrefix(arg, "--replace="):
+			replace = strings.TrimPrefix(arg, "--replace=")
+		case arg == "-a" || arg == "-d" || arg == "-E" || arg == "-L" || arg == "-n" || arg == "-P" || arg == "-s" || arg == "--arg-file" || arg == "--delimiter" || arg == "--eof" || arg == "--max-lines" || arg == "--max-args" || arg == "--max-procs" || arg == "--max-chars" || arg == "--process-slot-var":
+			i++ // the option's value
+		case strings.HasPrefix(arg, "-"):
+		default:
+			return replace, arg
+		}
+	}
+	return replace, ""
 }
 
 // named is the rule whose program the text names anywhere, without case.
@@ -248,7 +360,7 @@ func (j prefixJudge) command(command []scriptWord, depth int) *prefixRefusal {
 	if first := command[head].text; first == "for" || first == "select" || first == "case" {
 		// A loop's or a case's words are no command; the commands they
 		// run follow a separator. Their words are still held to the rules.
-		return j.words(commandTexts(command[head+1:]), nil, depth)
+		return j.words(commandTexts(command[head+1:]), opaqueWords(command[head+1:]), nil, depth)
 	}
 	for {
 		word := command[head]
@@ -285,7 +397,16 @@ func (j prefixJudge) command(command []scriptWord, depth int) *prefixRefusal {
 			}
 		}
 	}
-	return j.words(commandTexts(command[head:]), nil, depth)
+	return j.words(commandTexts(command[head:]), opaqueWords(command[head:]), nil, depth)
+}
+
+// opaqueWords marks the words whose value the string does not say.
+func opaqueWords(command []scriptWord) []bool {
+	out := make([]bool, len(command))
+	for i, word := range command {
+		out[i] = word.expands || word.pattern
+	}
+	return out
 }
 
 // matchedBy is the rule whose program a word's pattern may expand to, by
@@ -306,10 +427,21 @@ func (j prefixJudge) matchedBy(glob string) *PrefixRule {
 	return nil
 }
 
+// shellMode is how a shell takes its script.
+type shellMode int
+
+const (
+	shellFile          shellMode = iota // a script file, not read
+	shellString                         // a -c string
+	shellStringMissing                  // -c without its string: xargs sh -c
+	shellInput                          // stdin: -s, no operand, /dev/stdin
+)
+
 // shellInvocation reads a shell's arguments past its options: the -c
-// string and where it stands (at is -1 without one), or whether it reads
-// its script from stdin (-s, or no script file).
-func shellInvocation(args []string) (string, int, bool) {
+// string and where it stands, or how else it takes its script. An option
+// cluster's o and O take the next words as their values: bash -euo
+// pipefail -c 'cargo t' runs the string.
+func shellInvocation(args []string) (string, int, shellMode) {
 	command, fromInput := false, false
 	i := 0
 	for ; i < len(args); i++ {
@@ -322,40 +454,66 @@ func shellInvocation(args []string) (string, int, bool) {
 			break
 		}
 		switch {
-		case arg == "-o" || arg == "+o" || arg == "-O" || arg == "+O" || arg == "--rcfile" || arg == "--init-file":
+		case arg == "--rcfile" || arg == "--init-file":
 			i++ // the option's value
 		case arg[1] == '-':
-		case arg[0] == '-':
-			command = command || strings.ContainsRune(arg[1:], 'c')
-			fromInput = fromInput || strings.ContainsRune(arg[1:], 's')
+		default:
+			i += strings.Count(arg[1:], "o") + strings.Count(arg[1:], "O")
+			if arg[0] == '-' {
+				command = command || strings.ContainsRune(arg[1:], 'c')
+				fromInput = fromInput || strings.ContainsRune(arg[1:], 's')
+			}
 		}
 	}
-	if command {
-		if i < len(args) {
-			return args[i], i, false
-		}
-		return "", -1, false
+	switch {
+	case command && i < len(args):
+		return args[i], i, shellString
+	case command:
+		return "", -1, shellStringMissing
+	case fromInput || i >= len(args) || stdinFile(args[i]):
+		return "", -1, shellInput
 	}
-	return "", -1, fromInput || i >= len(args)
+	return "", -1, shellFile
 }
 
+// stdinFile is a script file that is the shell's own input.
+func stdinFile(name string) bool {
+	return name == "/dev/stdin" || name == "/dev/fd/0" || name == "/proc/self/fd/0"
+}
+
+// runnerString is where a runner's command string stands: the word, and
+// where in it the string starts (after an attached -Sstring).
+type runnerString struct{ word, from int }
+
 // runnerStrings are the command strings a runner hands to a shell:
-// flock, su, runuser and script take -c or --command, env -S or
+// flock, su, runuser and script take -c (alone or in a cluster, as
+// script -qc and su -lc) or --command, env -S (env -iS) or
 // --split-string a line it splits into a command.
-func runnerStrings(base string, args []string) []string {
-	short, long := "-c", "--command"
+func runnerStrings(base string, args []string) []runnerString {
+	letter, longs := 'c', []string{"--command", "--session-command"}
 	if base == "env" {
-		short, long = "-S", "--split-string"
+		letter, longs = 'S', []string{"--split-string"}
 	}
-	var out []string
+	var out []runnerString
 	for i, arg := range args {
-		switch {
-		case (arg == short || arg == long) && i+1 < len(args):
-			out = append(out, args[i+1])
-		case strings.HasPrefix(arg, long+"="):
-			out = append(out, strings.TrimPrefix(arg, long+"="))
-		case base == "env" && strings.HasPrefix(arg, "-S") && len(arg) > 2:
-			out = append(out, arg[2:])
+		for _, long := range longs {
+			switch {
+			case arg == long && i+1 < len(args):
+				out = append(out, runnerString{i + 1, 0})
+			case strings.HasPrefix(arg, long+"="):
+				out = append(out, runnerString{i, len(long) + 1})
+			}
+		}
+		if len(arg) < 2 || arg[0] != '-' || arg[1] == '-' {
+			continue
+		}
+		if at := strings.IndexRune(arg, letter); at > 0 {
+			switch {
+			case at+1 < len(arg):
+				out = append(out, runnerString{i, at + 1}) // -Sstring, -cstring
+			case i+1 < len(args):
+				out = append(out, runnerString{i + 1, 0})
+			}
 		}
 	}
 	return out

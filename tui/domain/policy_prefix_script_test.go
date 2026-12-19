@@ -25,7 +25,7 @@ func TestReadScriptWords(t *testing.T) {
 		"a descriptor-like word": {"a1>f b", [][]string{{"a1", "b"}}},
 		"a lone brace":           {"{ a {b c; }", [][]string{{"{", "a", "{b", "c"}, {"}"}}},
 		"a bracket":              {"[ -f x ] [[ y ]]", [][]string{{"[", "-f", "x", "]", "[[", "y", "]]"}}},
-		"a carriage return":      {"a\rb", [][]string{{"a", "b"}}},
+		"a carriage return":      {"a\rb", [][]string{{"a\rb"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			commands, err := readScript(tc.script)
@@ -129,33 +129,78 @@ func TestPrefixRefusalSnippet(t *testing.T) {
 // string, and runners' strings in their long spellings.
 func TestShellInvocationAndRunnerStrings(t *testing.T) {
 	for name, tc := range map[string]struct {
-		args      []string
-		script    string
-		at        int
-		fromInput bool
+		args   []string
+		script string
+		at     int
+		mode   shellMode
 	}{
-		"-c":               {[]string{"-c", "x"}, "x", 1, false},
-		"long options":     {[]string{"--norc", "--rcfile", "r", "-c", "x"}, "x", 4, false},
-		"plus options":     {[]string{"+o", "posix", "-c", "x"}, "x", 3, false},
-		"-c without one":   {[]string{"-c"}, "", -1, false},
-		"a file":           {[]string{"build.sh"}, "", -1, false},
-		"a file after --":  {[]string{"--", "build.sh"}, "", -1, false},
-		"stdin with -s":    {[]string{"-s", "a"}, "", -1, true},
-		"stdin with none":  {nil, "", -1, true},
-		"stdin with a -":   {[]string{"-"}, "", -1, true},
-		"-c after options": {[]string{"-e", "-c", "-u", "x", "y"}, "x", 3, false},
+		"-c":               {[]string{"-c", "x"}, "x", 1, shellString},
+		"long options":     {[]string{"--norc", "--rcfile", "r", "-c", "x"}, "x", 4, shellString},
+		"plus options":     {[]string{"+o", "posix", "-c", "x"}, "x", 3, shellString},
+		"o in a cluster":   {[]string{"-euo", "pipefail", "-c", "x"}, "x", 3, shellString},
+		"-c without one":   {[]string{"-c"}, "", -1, shellStringMissing},
+		"a file":           {[]string{"build.sh"}, "", -1, shellFile},
+		"a file after --":  {[]string{"--", "build.sh"}, "", -1, shellFile},
+		"stdin with -s":    {[]string{"-s", "a"}, "", -1, shellInput},
+		"stdin with none":  {nil, "", -1, shellInput},
+		"stdin with a -":   {[]string{"-"}, "", -1, shellInput},
+		"/dev/stdin":       {[]string{"/dev/stdin"}, "", -1, shellInput},
+		"-c after options": {[]string{"-e", "-c", "-u", "x", "y"}, "x", 3, shellString},
 	} {
 		t.Run(name, func(t *testing.T) {
-			script, at, fromInput := shellInvocation(tc.args)
-			if script != tc.script || at != tc.at || fromInput != tc.fromInput {
-				t.Fatalf("got %q %d %v", script, at, fromInput)
+			script, at, mode := shellInvocation(tc.args)
+			if script != tc.script || at != tc.at || mode != tc.mode {
+				t.Fatalf("got %q %d %v", script, at, mode)
 			}
 		})
 	}
-	if got := runnerStrings("flock", []string{"/l", "--command=a", "--command", "b"}); !reflect.DeepEqual(got, []string{"a", "b"}) {
+	strings := func(base string, args []string) []string {
+		var out []string
+		for _, at := range runnerStrings(base, args) {
+			out = append(out, args[at.word][at.from:])
+		}
+		return out
+	}
+	if got := strings("flock", []string{"/l", "--command=a", "--command", "b", "-c", "c"}); !reflect.DeepEqual(got, []string{"a", "b", "c"}) {
 		t.Fatalf("flock strings = %q", got)
 	}
-	if got := runnerStrings("env", []string{"-Sa b", "--split-string=c"}); !reflect.DeepEqual(got, []string{"a b", "c"}) {
+	if got := strings("script", []string{"-qc", "a", "-cb", "/dev/null"}); !reflect.DeepEqual(got, []string{"a", "b"}) {
+		t.Fatalf("script strings = %q", got)
+	}
+	if got := strings("env", []string{"-Sa b", "--split-string=c", "-iS", "d"}); !reflect.DeepEqual(got, []string{"a b", "c", "d"}) {
 		t.Fatalf("env strings = %q", got)
+	}
+}
+
+// Numbers a wrapper takes before the command: a count, a duration.
+func TestPrefixDuration(t *testing.T) {
+	for word, want := range map[string]bool{"60": true, "1.5": true, "10s": true, "2h": true, "": false, "s": false, "1ss": false, "KILL": false, "1.x": false, ".5": false} {
+		if got := duration(word); got != want {
+			t.Errorf("duration(%q) = %v", word, got)
+		}
+	}
+}
+
+// The replace string and program of an xargs.
+func TestXargsCommand(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args             []string
+		replace, program string
+	}{
+		"-I R":      {[]string{"-I", "X", "X", "t"}, "X", "X"},
+		"-I{}":      {[]string{"-I{}", "cp", "{}", "d"}, "{}", "cp"},
+		"-i":        {[]string{"-i", "{}"}, "{}", "{}"},
+		"-iR":       {[]string{"-iR", "R"}, "R", "R"},
+		"--replace": {[]string{"--replace=Z", "-n", "1", "Z"}, "Z", "Z"},
+		"--":        {[]string{"--", "-x"}, "", "-x"},
+		"none":      {[]string{"-0"}, "", ""},
+		"-- alone":  {[]string{"--"}, "", ""},
+		"long flag": {[]string{"--replace", "{}"}, "{}", "{}"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if replace, program := xargsCommand(tc.args); replace != tc.replace || program != tc.program {
+				t.Fatalf("got %q %q", replace, program)
+			}
+		})
 	}
 }

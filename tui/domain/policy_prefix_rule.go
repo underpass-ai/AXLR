@@ -116,8 +116,10 @@ func clonePrefixRules(rules []PrefixRule) []PrefixRule {
 }
 
 // namesProgram reports a command word that runs program: its base name,
-// past a / or a \, without case and without .exe.
+// past a / or a \, without case and without .exe; zsh's =cargo, which
+// expands to cargo's path, too.
 func namesProgram(word, program string) bool {
+	word = strings.TrimLeft(word, "=")
 	base := word[strings.LastIndexAny(word, `/\`)+1:]
 	if len(base) > 4 && strings.EqualFold(base[len(base)-4:], ".exe") {
 		base = base[:len(base)-4]
