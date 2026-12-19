@@ -17,4 +17,7 @@ const (
 	// EventModelRouted: the execution's routing sent a request to Model,
 	// or a request that failed in passing went to the same Model again.
 	EventModelRouted EventKind = "model_routed"
+	// EventFinalCheck: Jev's final check of an answer that was due ended
+	// as FinalCheck says, skipped included.
+	EventFinalCheck EventKind = "final_check"
 )

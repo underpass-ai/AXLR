@@ -48,3 +48,36 @@ func TestExecResultWarnsWhenJevWasRefused(t *testing.T) {
 		t.Fatalf("code %d result %+v stderr %s", code, line.Result, stderr.String())
 	}
 }
+
+type confidentPort struct{}
+
+func (confidentPort) Judge(context.Context, application.JudgementQuestion) (application.JudgementVerdict, error) {
+	yes := 0.9
+	return application.JudgementVerdict{Model: "jev-1.14", Yes: &yes}, nil
+}
+
+// Issue #315: --json says how Jev's final check of the answer ended, a
+// skip with its reason, on a line of its own before the result.
+func TestExecJSONSaysHowTheFinalCheckEnded(t *testing.T) {
+	refused := &application.GuardedJudgement{Port: refusedPort{}}
+	_, _ = refused.Judge(context.Background(), application.JudgementQuestion{State: "x", Question: "y"})
+	for want, port := range map[string]application.JudgementPort{
+		`"status":"passed"`:                         confidentPort{},
+		`"status":"skipped","reason":"jev_refused"`: refused,
+	} {
+		judge := &application.Judge{Port: port, FinalCheck: true}
+		store, err := storage.New(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		session, _ := domain.NewSession("0123456789abcdef0123456789abcdef", domain.Workspace(t.TempDir()), "test/model")
+		continued := application.ContinueTurnUseCase{Models: answerModel{}, Store: store, Judge: judge}
+		var out, stderr bytes.Buffer
+		_, code := execTurn(withJudge(context.Background(), judge), application.StartTurnUseCase{Catalog: noTools{}, Store: store, Continue: continued}, application.AgentTurnUseCase{Continue: continued}, nil, session, "Say only: ok", nil, true, &out, &stderr)
+		store.Close()
+		line := `{"type":"jev.final_check","session":"0123456789abcdef0123456789abcdef",` + want + `}`
+		if code != execCompleted || !strings.Contains(out.String(), line+"\n") || strings.Index(out.String(), line) > strings.Index(out.String(), `"type":"result"`) {
+			t.Fatalf("code %d, want the line %s before the result in\n%s", code, line, out.String())
+		}
+	}
+}

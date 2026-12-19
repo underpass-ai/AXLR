@@ -87,13 +87,10 @@ type Judge struct {
 // Jev answers off this machine, through OpenRouter or at TypeSafe: a
 // session whose routing
 // keeps its requests on the host is neither offered axlr_judge nor
-// checked nor settled by Jev (Session.KeepsRequestsOnHost).
+// checked (finalCheckBlocked) nor settled by Jev
+// (Session.KeepsRequestsOnHost).
 func (j *Judge) offersTool(s domain.Session) bool {
 	return j != nil && j.Port != nil && j.Tool && !s.KeepsRequestsOnHost() && j.Refused() == nil
-}
-
-func (j *Judge) checksFinal(s domain.Session) bool {
-	return j != nil && j.Port != nil && j.FinalCheck && !s.KeepsRequestsOnHost() && j.Refused() == nil
 }
 
 // Refused is the lasting refusal that stopped Jev in this console, nil

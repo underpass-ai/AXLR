@@ -413,10 +413,10 @@ components:
         operation_id: {type: string}
         sequence: {type: integer, minimum: 1}
         time: {type: string, format: date-time}
-        type: {type: string, enum: [turn.started, model.routed, text.delta, tool.requested, approval.required, tool.completed, artifact, turn.completed, turn.interrupted, operation.failed, approval.decision]}
+        type: {type: string, enum: [turn.started, model.routed, jev.final_check, text.delta, tool.requested, approval.required, tool.completed, artifact, turn.completed, turn.interrupted, operation.failed, approval.decision]}
         payload:
           type: object
-          description: The event that ends a turn (approval.required, turn.completed, turn.interrupted, operation.failed) carries the execution's result in `result`. A model.routed event, before each request of a session with a routing, carries `model` and `route` (ranked, or fallback with `from`, the model that failed, and its `error`). An artifact event, after the tool.completed of the axlr_deliver call that delivered it, carries `call_id` and `artifact` (ExecutionArtifact). Every event of a session with a correlation carries it in `correlation`.
+          description: The event that ends a turn (approval.required, turn.completed, turn.interrupted, operation.failed) carries the execution's result in `result`. A model.routed event, before each request of a session with a routing, carries `model` and `route` (ranked, or fallback with `from`, the model that failed, and its `error`). A jev.final_check event says how Jev's final check of an answer that was due ended, its `status` passed, doubted, failed (with its `error`) or skipped (with its `reason`). An artifact event, after the tool.completed of the axlr_deliver call that delivered it, carries `call_id` and `artifact` (ExecutionArtifact). Every event of a session with a correlation carries it in `correlation`.
     ExecutionResult:
       type: object
       description: The runtime contract's result object (docs/runtime-contract.md); the same object `axlr-tui --exec --json` writes last.

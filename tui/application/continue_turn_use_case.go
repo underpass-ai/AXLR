@@ -116,6 +116,9 @@ type ContinueTurnUseCase struct {
 	// what the console shows of its calls, the why, in it. Empty says
 	// nothing.
 	Language string
+	// Log writes a line to the app log: how each Jev final check ended,
+	// skipped included (reportFinalCheck); nil says nothing.
+	Log func(string)
 }
 
 func (u ContinueTurnUseCase) Execute(ctx context.Context, session *domain.Session, emit func(Event) error) error {

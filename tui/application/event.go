@@ -33,4 +33,6 @@ type Event struct {
 	Route      domain.RouteReason
 	RouteFrom  root.ModelID
 	RouteError string
+	// FinalCheck is how Jev's final check ended (EventFinalCheck).
+	FinalCheck *FinalCheckOutcome
 }

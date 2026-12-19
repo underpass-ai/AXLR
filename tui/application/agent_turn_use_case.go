@@ -93,6 +93,10 @@ func (u AgentTurnUseCase) Execute(ctx context.Context, s *domain.Session, emit f
 			if followUps && !reminded && err == nil {
 				reminded, err = remindMemory(ctx, s, u.Continue, emit)
 			}
+			if !followUps {
+				// A check that cannot run says so (issue #315).
+				skipFinalCheck(*s, u.Continue, emit, FinalCheckRequestsSpent)
+			}
 			if err != nil {
 				return err
 			}

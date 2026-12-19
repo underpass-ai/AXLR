@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -109,5 +110,105 @@ func TestJudgeFinalCheckRunsOnALongTurnThatFolded(t *testing.T) {
 	}
 	if !folded || len(stub.questions) != 1 {
 		t.Fatalf("40 folded calls: folded %v, Jev asked %d times", folded, len(stub.questions))
+	}
+}
+
+// finalChecks are the final-check events of a turn.
+func finalChecks(events []Event) []FinalCheckOutcome {
+	var outcomes []FinalCheckOutcome
+	for _, e := range events {
+		if e.Kind == EventFinalCheck && e.FinalCheck != nil {
+			outcomes = append(outcomes, *e.FinalCheck)
+		}
+	}
+	return outcomes
+}
+
+// Issue #315: a final check that was due says how it ended, in an event
+// and in the app log, skipped with its reason included: until 19 December
+// 2026 a skip left neither, and only a trace's count told it apart.
+func TestJudgeFinalCheckSaysHowItEnded(t *testing.T) {
+	requests, err := domain.NewExecutionBudget(0, 3, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls, err := domain.NewExecutionBudget(0, 0, 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := &GuardedJudgement{Port: &refusingJudge{}}
+	_, _ = refused.Judge(context.Background(), JudgementQuestion{})
+	for name, tc := range map[string]struct {
+		port          JudgementPort
+		turnToolCalls int
+		budget        *domain.ExecutionBudget
+		rounds, batch int
+		want          FinalCheckOutcome
+		log           string
+	}{
+		"passed":         {port: &judgeStub{verdict: JudgementVerdict{Yes: yes(0.9)}}, rounds: 1, batch: 2, want: FinalCheckOutcome{Status: FinalCheckPassed}, log: "Jev final check passed (90%)"},
+		"doubted":        {port: &judgeStub{verdict: JudgementVerdict{Yes: yes(0.2)}}, rounds: 1, batch: 2, want: FinalCheckOutcome{Status: FinalCheckDoubted}, log: "Jev final check doubted the answer (20%)"},
+		"failed":         {port: &judgeStub{err: errors.New("OpenRouter HTTP 503")}, rounds: 1, batch: 2, want: FinalCheckOutcome{Status: FinalCheckFailed, Error: "OpenRouter HTTP 503"}, log: "Jev final check failed: OpenRouter HTTP 503"},
+		"no yes":         {port: &judgeStub{verdict: JudgementVerdict{Choice: "a"}}, rounds: 1, batch: 2, want: FinalCheckOutcome{Status: FinalCheckFailed, Error: "Jev gave no probability"}, log: "Jev final check failed"},
+		"no calls":       {port: &judgeStub{}, turnToolCalls: 8, rounds: 1, batch: 8, want: FinalCheckOutcome{Status: FinalCheckSkipped, Reason: FinalCheckToolCallsSpent}, log: "Jev final check skipped: the request has no tool call left"},
+		"budget's calls": {port: &judgeStub{}, budget: &calls, rounds: 2, batch: 5, want: FinalCheckOutcome{Status: FinalCheckSkipped, Reason: FinalCheckToolCallsSpent}, log: "skipped"},
+		"no requests":    {port: &judgeStub{}, budget: &requests, rounds: 2, batch: 1, want: FinalCheckOutcome{Status: FinalCheckSkipped, Reason: FinalCheckRequestsSpent}, log: "Jev final check skipped: the execution's budget has no model request left"},
+		"refused":        {port: refused, rounds: 1, batch: 1, want: FinalCheckOutcome{Status: FinalCheckSkipped, Reason: FinalCheckJevRefused}, log: "Jev final check skipped: Jev is refused"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var lines []string
+			_, _, events := judgedLongTurn(t, &Judge{Port: tc.port, FinalCheck: true}, tc.turnToolCalls, tc.budget, tc.rounds, tc.batch, func(u *AgentTurnUseCase) {
+				u.Continue.Log = func(line string) { lines = append(lines, line) }
+				u.Continue.Usage = usageLedgers{}
+			})
+			got := finalChecks(events)
+			if len(got) > 0 {
+				got[0].Yes = nil
+			}
+			if len(got) == 0 || got[0] != tc.want {
+				t.Fatalf("final checks %+v, want %+v first", got, tc.want)
+			}
+			if len(lines) == 0 || !strings.Contains(lines[0], tc.log) {
+				t.Fatalf("app log %q, want %q", lines, tc.log)
+			}
+		})
+	}
+}
+
+// A request in which the person denied a call is not checked, and says so;
+// a turn the check does not apply to, such as the follow-up after Jev's
+// note, says nothing.
+func TestJudgeFinalCheckSkipsThePersonsDecisionAloud(t *testing.T) {
+	s := turnSession(t)
+	if err := s.BeginTurn("lee calc.go", turnTools()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CompleteAssistant(assistant("", call("r1", "read"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordToolOutcome("r1", domain.DecisionDeny, domain.ToolOutcome{Content: "tool call denied by user: no", IsError: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CompleteAssistant(assistant("No lo leí.")); err != nil {
+		t.Fatal(err)
+	}
+	var events []Event
+	record := func(e Event) error { events = append(events, e); return nil }
+	u := ContinueTurnUseCase{Store: &memoryStore{}, Judge: &Judge{Port: &judgeStub{}, FinalCheck: true}}
+	if _, err := checkFinalAnswer(context.Background(), &s, u, record); err != nil {
+		t.Fatal(err)
+	}
+	if got := finalChecks(events); len(got) != 1 || got[0] != (FinalCheckOutcome{Status: FinalCheckSkipped, Reason: FinalCheckPersonDecided}) {
+		t.Fatalf("final checks %+v", got)
+	}
+	events = nil
+	if err := s.BeginTurn(root.Text(jevFinalPrefix+" check"), turnTools()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CompleteAssistant(assistant("Nothing is missing.")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := checkFinalAnswer(context.Background(), &s, u, record); err != nil || len(events) != 0 {
+		t.Fatalf("a follow-up reported %+v (%v)", events, err)
 	}
 }
