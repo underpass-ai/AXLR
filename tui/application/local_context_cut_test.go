@@ -171,3 +171,77 @@ func TestLocalContextCutsRememberForwardAndStayBounded(t *testing.T) {
 		t.Fatalf("%d sessions remembered, bound %d", len(cuts.until), localContextCutsKept)
 	}
 }
+
+// Issue #312: a session resumed with --session after its turn crossed the
+// ceiling sent the whole earlier turn as a 7 KB checkpoint, and the model
+// answered "I don't know" about the files it had read. The projection drops
+// nothing under its 1 MiB ceiling: the local compaction's checkpoint did.
+// The resumed turn now keeps the earlier turn's results, the oldest
+// shortened and the latest whole, down to the low watermark.
+func TestLocalContextResumedTurnKeepsTheLatestResultsOfTheTurnBefore(t *testing.T) {
+	const cap, reads = 60000, 40
+	session := turnSession(t)
+	if err := session.BeginTurn("Read the 40 source files", turnTools()); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= reads; i++ {
+		id := root.ToolCallID(fmt.Sprintf("read-%03d", i))
+		if err := session.CompleteAssistantWithin(assistant("", call(id, "read")), 100); err != nil {
+			t.Fatal(err)
+		}
+		page := root.Text(fmt.Sprintf("file-%03d ", i) + strings.Repeat("const value = 42; ", 12<<10/18))
+		if err := session.RecordToolOutcome(id, domain.DecisionApprove, domain.ToolOutcome{Content: page}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := session.CompleteAssistantWithin(assistant("I read the 40 files."), 100); err != nil {
+		t.Fatal(err)
+	}
+	question := root.Text("Without reading again: what does file-040 start with?")
+	if err := session.BeginTurn(question, turnTools()); err != nil {
+		t.Fatal(err)
+	}
+	windows := windowsFunc(func(root.ModelID) domain.ContextWindow { return domain.ContextWindow(cap / 3 * 4) })
+	projector, err := NewModelContextProjector(cappedBudget(windows.ContextBudget("test/model")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if projection, err := projector.Project(session.Messages()); err != nil || projection.DroppedMessages != 0 {
+		t.Fatalf("the projection itself dropped %d messages (%v): the case is not the local compaction's", projection.DroppedMessages, err)
+	}
+	counter := &byteCounter{}
+	var sent *root.CompletionRequest
+	useCase := ContinueTurnUseCase{
+		Store: &memoryStore{}, Successor: &successorStub{}, Tokens: counter, TurnToolCalls: 100,
+		Scale: &TokenScale{}, Cuts: &LocalContextCuts{},
+		LocalModel: func(root.ModelID) bool { return true },
+		ContextCap: func(root.ModelID) int { return cap },
+		Windows:    windows,
+		Models: streamFunc(func(_ context.Context, req root.CompletionRequest, _ func(root.Text) error) (root.CompletionResult, error) {
+			sent = &req
+			return assistant("It starts with file-040."), nil
+		}),
+	}
+	if err := useCase.Execute(context.Background(), &session, ignoreEvent); err != nil || sent == nil {
+		t.Fatalf("err=%v sent=%v", err, sent != nil)
+	}
+	var latest, checkpoint bool
+	results := 0
+	for _, message := range sent.Messages {
+		text := string(message.Content)
+		checkpoint = checkpoint || strings.Contains(text, "axlr_history_checkpoint")
+		if message.Role == root.RoleTool {
+			results++
+			latest = latest || strings.HasPrefix(text, "file-040 const value")
+		}
+	}
+	if checkpoint || !latest || results != reads {
+		t.Fatalf("checkpoint=%v latest result whole=%v results=%d of %d", checkpoint, latest, results, reads)
+	}
+	if last := sent.Messages[len(sent.Messages)-1]; last.Content != question && !strings.HasPrefix(string(last.Content), "[AXLR] To fit") {
+		t.Fatal("the resumed turn's prompt is not the request's latest message")
+	}
+	if tokens := RequestTokens(counter, sent.Messages[0], sent.Tools, sent.Messages[1:]); tokens > cap {
+		t.Fatalf("sent %d tokens, the cap is %d", tokens, cap)
+	}
+}

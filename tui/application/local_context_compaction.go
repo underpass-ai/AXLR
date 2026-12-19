@@ -43,7 +43,11 @@ type localFit struct {
 // there, oldest result first, down to the low watermark. Only past the
 // last result does it summarize closed turns, shorten the live turn's
 // results further and last fold its oldest steps into one note
-// (foldActiveTurn).
+// (foldActiveTurn). The cut covers closed turns too, so a session resumed
+// past the ceiling keeps the start of every result of its earlier turn and
+// its latest whole: until 19 December 2026 the whole earlier turn gave way
+// to a 7 KB checkpoint, and the model answered "I don't know" about the
+// files it had read (issue #312).
 func (u ContinueTurnUseCase) compactLocalRequest(req root.CompletionRequest, original []root.Message, projection *domain.ContextProjection, budget domain.ContextBudget, cap, until int) (root.CompletionRequest, int, localFit, error) {
 	counted := RequestTokens(u.Tokens, req.Messages[0], req.Tools, req.Messages[1:])
 	fit := localFit{Until: until}
@@ -146,17 +150,25 @@ func (u ContinueTurnUseCase) compactLocalRequest(req root.CompletionRequest, ori
 }
 
 // localCutStart is the first transcript index a cut may shorten: the one
-// after the prompt of the turn in progress, or the projection's own cut
-// when it dropped turns; -1 when no message can be shortened.
+// after the session's first prompt, or the projection's own cut when it
+// dropped turns; -1 when no message can be shortened. Closed turns are
+// cut like the turn in progress, before any gives way to a checkpoint:
+// their results are what a later question is about.
 func localCutStart(original []root.Message, projection *domain.ContextProjection) int {
-	start := activeTurnStart(original)
-	if projection.DroppedMessages > 0 {
-		start = max(start, projection.CutIndex)
+	for i, message := range original {
+		if message.Role != root.RoleUser {
+			continue
+		}
+		start := i + 1
+		if projection.DroppedMessages > 0 {
+			start = max(start, projection.CutIndex)
+		}
+		if start >= len(original) {
+			return -1
+		}
+		return start
 	}
-	if start+1 >= len(original) {
-		return -1
-	}
-	return start + 1
+	return -1
 }
 
 // compactLocalHistory replaces complete older turns with a bounded extractive
