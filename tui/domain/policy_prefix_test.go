@@ -301,6 +301,7 @@ func TestPrefixRuleValidation(t *testing.T) {
 		"program too long":        {strings.Repeat("c", 129), []string{"flock"}},
 		"prefix word too long":    {"cargo", []string{strings.Repeat("x", 257)}},
 		"program starting a dash": {"-cargo", []string{"flock"}},
+		"program starting a dot":  {".cargo", []string{"flock"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := NewPrefixRule(tc.program, tc.prefix); err == nil {

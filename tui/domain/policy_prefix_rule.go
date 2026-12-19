@@ -36,7 +36,7 @@ func NewPrefixRule(program string, prefix []string) (PrefixRule, error) {
 }
 
 func (r PrefixRule) Validate() error {
-	if r.Program == "" || len(r.Program) > maxPrefixProgram || r.Program[0] == '-' || r.Program == "." || r.Program == ".." {
+	if r.Program == "" || len(r.Program) > maxPrefixProgram || r.Program[0] == '-' || r.Program[0] == '.' {
 		return errors.New("a require_prefix rule names a program, at most 128 characters")
 	}
 	for _, c := range r.Program {
