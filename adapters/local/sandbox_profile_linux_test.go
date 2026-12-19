@@ -4,6 +4,7 @@ package local
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -226,8 +227,10 @@ func TestTheProcessProfileStopsAtTheTimeout(t *testing.T) {
 	adapter := ProcessAdapter{Root: t.TempDir(), Env: []string{"PATH=/usr/bin:/bin"}, Sandbox: &sandbox}
 	start := time.Now()
 	_, err := adapter.Run(context.Background(), domain.ExecCommand{Program: "/bin/sh", Args: domain.Argv{"-c", "sleep 30 & sleep 30"}, Timeout: domain.Timeout(time.Second), OutputLimit: 1024})
-	fault, ok := err.(*domain.Fault)
-	if !ok || fault.Status != "timed_out" {
+	// Seen stopped (#316) or, on a slow host, a timeout of unknown effect.
+	var fault *domain.Fault
+	var stopped *domain.ExecTimedOut
+	if !errors.As(err, &stopped) && (!errors.As(err, &fault) || fault.Status != "timed_out") {
 		t.Fatalf("want timed_out, got %v", err)
 	}
 	if elapsed := time.Since(start); elapsed > 10*time.Second {

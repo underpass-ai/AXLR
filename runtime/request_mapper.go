@@ -177,7 +177,7 @@ func (m RequestMapper) Map(req dto.Request) (any, error) {
 		}
 		duration := time.Duration(a.TimeoutMS) * time.Millisecond
 		if a.TimeoutMS == 0 {
-			duration = 30 * time.Second
+			duration = DefaultTimeout
 			if duration > m.MaxTimeout {
 				duration = m.MaxTimeout
 			}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
 	"strings"
@@ -433,5 +434,63 @@ func TestWriteCreateMakesMissingDirectoriesInsideTheRoot(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "otra")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("replace made a directory: %v", err)
+	}
+}
+
+// On 19 December 2026 (#316) cargo test ran past local_exec's default 30 s,
+// the runtime killed it and answered only "process timed out; prior effects
+// may remain", which the console treats as an effect it cannot know and
+// pauses on. A process the runtime stopped at its timeout and saw gone, with
+// every holder of its output closed, now comes back with what it wrote,
+// timed_out set, and a message that says how to give it longer.
+func TestAnExecStoppedAtItsTimeoutReturnsItsOutputAndHowToRetry(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("POSIX shell scenario")
+	}
+	e, _ := newTestExecutor(t, Config{Root: t.TempDir()})
+	started := time.Now()
+	r := e.Execute(context.Background(), dto.Request{ProtocolVersion: 1, RequestID: "t", Tool: "exec", Arguments: json.RawMessage(`{"program":"/bin/sh","args":["-c","echo compiling; echo warning >&2; sleep 30"],"timeout_ms":300}`)})
+	if r.Status != "timed_out" || r.Error == nil || r.Error.Code != "timeout" {
+		t.Fatalf("%s %+v", r.Status, r.Error)
+	}
+	for _, want := range []string{"timed out after 300 ms", "stopped", "timeout_ms", "300000"} {
+		if !strings.Contains(r.Error.Message, want) {
+			t.Errorf("message lacks %q: %s", want, r.Error.Message)
+		}
+	}
+	out, ok := r.Output.(dto.ExecOutput)
+	if !ok || !out.TimedOut || out.Stdout != "compiling\n" || out.Stderr != "warning\n" || out.ExitCode == 0 {
+		t.Fatalf("output %#v", r.Output)
+	}
+	if elapsed := time.Since(started); elapsed > 5*time.Second {
+		t.Fatalf("took %v", elapsed)
+	}
+	encoded, _ := json.Marshal(out)
+	if !strings.Contains(string(encoded), `"timed_out":true`) {
+		t.Fatalf("contract: %s", encoded)
+	}
+}
+
+// What cannot be seen gone stays a timeout of unknown effect, as before: a
+// child that left the process group with the output still open, and a
+// request cancelled by its caller.
+func TestAnExecTimeoutWithoutProofOfTheStopStaysUnknown(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("POSIX process groups")
+	}
+	setsid, err := exec.LookPath("setsid")
+	if err != nil {
+		t.Skip("setsid is not installed")
+	}
+	e, _ := newTestExecutor(t, Config{Root: t.TempDir(), Env: []string{"PATH=" + filepath.Dir(setsid) + ":/usr/bin:/bin"}})
+	r := e.Execute(context.Background(), dto.Request{ProtocolVersion: 1, RequestID: "t", Tool: "exec", Arguments: json.RawMessage(`{"program":"/bin/sh","args":["-c","setsid sleep 4 & echo started; sleep 30"],"timeout_ms":300}`)})
+	if r.Status != "timed_out" || r.Output != nil || r.Error == nil || r.Error.Message != "process timed out; prior effects may remain" {
+		t.Fatalf("escaped child: %s %#v %+v", r.Status, r.Output, r.Error)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	r = e.Execute(ctx, dto.Request{ProtocolVersion: 1, RequestID: "c", Tool: "exec", Arguments: json.RawMessage(`{"program":"/bin/sh","args":["-c","sleep 30"],"timeout_ms":10000}`)})
+	if r.Status != "cancelled" || r.Output != nil {
+		t.Fatalf("caller's deadline: %s %#v", r.Status, r.Output)
 	}
 }

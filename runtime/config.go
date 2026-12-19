@@ -36,8 +36,12 @@ const (
 	listVisits           = 20000
 )
 
-// HardTimeout is the longest timeout an exec request may ask for.
-const HardTimeout = 5 * time.Minute
+// DefaultTimeout is an exec request's timeout when it names none, and
+// HardTimeout the longest one it may ask for.
+const (
+	DefaultTimeout = 30 * time.Second
+	HardTimeout    = 5 * time.Minute
+)
 
 // HardOutputBytes is the most output an exec request may ask to keep. The
 // local_exec schema the console offers states both limits.
