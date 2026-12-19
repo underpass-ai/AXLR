@@ -261,7 +261,7 @@ func (m RequestMapper) Map(req dto.Request) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return domain.ListCommand{Scope: scope, Glob: glob, Depth: depth, MaxEntries: entries, Offset: a.Offset, MaxBytes: limit, MaxVisits: listVisits}, nil
+		return domain.ListCommand{Scope: scope, Glob: glob, Depth: depth, Recursive: a.Recursive, MaxEntries: entries, Offset: a.Offset, MaxBytes: limit, MaxVisits: listVisits}, nil
 	default:
 		return nil, errors.New("unknown tool")
 	}

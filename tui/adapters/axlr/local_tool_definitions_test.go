@@ -134,3 +134,26 @@ func TestLocalExecSaysArgsExcludeTheProgram(t *testing.T) {
 		t.Fatalf("args description %q", args)
 	}
 }
+
+// On 19 December 2026 (#314) a recursive local_list stopped at the default
+// depth 3 and the model took the listing for the whole tree. The model
+// must learn the default and what to do when depth_limited comes back.
+func TestLocalListSaysWhatADepthLimitedListingMeans(t *testing.T) {
+	list := localDefinition(t, "local_list")
+	for _, want := range []string{"default 3, at most 8", "depth_limited", "dirs_not_entered", "larger max_depth"} {
+		if !strings.Contains(string(list.Description), want) {
+			t.Errorf("description lacks %q: %s", want, list.Description)
+		}
+	}
+	var schema struct {
+		Properties map[string]struct {
+			Description string `json:"description"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(list.Parameters.Bytes(), &schema); err != nil {
+		t.Fatal(err)
+	}
+	if got := schema.Properties["max_depth"].Description; !strings.Contains(got, "default 3") {
+		t.Fatalf("max_depth description %q", got)
+	}
+}
