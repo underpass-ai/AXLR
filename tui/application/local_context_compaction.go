@@ -100,18 +100,31 @@ func (u ContinueTurnUseCase) compactLocalRequest(req root.CompletionRequest, ori
 		projection.TurnCompacted = true
 		return candidate, remaining, fit, nil
 	}
-	if from := localCutStart(original, projection); from >= 0 {
+	from := localCutStart(original, projection)
+	if from >= 0 {
 		for i := from; i < min(until, len(original)); i++ {
 			remaining -= shorten(i, localCutExcerptBytes)
 		}
-		if remaining < counted && u.Scale.Estimate(req.Model, remaining) <= cap {
-			// The last cut still fits: the request repeats the last one
-			// and adds what came after it.
+	}
+	if u.Scale.Estimate(req.Model, remaining) <= cap {
+		// The last cut still fits: the request repeats the last one and
+		// adds what came after it. It is sent even when the request would
+		// fit whole again, as after the learned factor fell: sending it
+		// whole, then cutting it again, rewrote the prefix twice.
+		if remaining < counted {
 			return fitted()
 		}
-		fit.Cut = true
-		next := max(until, from)
-		for ; next < len(original) && u.Scale.Estimate(req.Model, remaining) > localLowWater(cap); next++ {
+		return req, counted, fit, nil
+	}
+	fit.Cut = true
+	if from >= 0 {
+		// The latest step's results, which the model has not answered
+		// yet, are shortened only when the cap itself needs it.
+		next, latest := max(until, from), latestStep(original)
+		for ; next < latest && u.Scale.Estimate(req.Model, remaining) > localLowWater(cap); next++ {
+			remaining -= shorten(next, localCutExcerptBytes)
+		}
+		for ; next < len(original) && u.Scale.Estimate(req.Model, remaining) > cap; next++ {
 			remaining -= shorten(next, localCutExcerptBytes)
 		}
 		fit.Until = next
@@ -163,6 +176,17 @@ func (u ContinueTurnUseCase) compactLocalRequest(req root.CompletionRequest, ori
 		return folded, foldedCount, fit, nil
 	}
 	return result, resultCount, fit, err
+}
+
+// latestStep is the index of the last answer that made calls: its results
+// follow it. len(original) when no answer made one.
+func latestStep(original []root.Message) int {
+	for i := len(original) - 1; i >= 0; i-- {
+		if original[i].Role == root.RoleAssistant && len(original[i].ToolCalls) > 0 {
+			return i
+		}
+	}
+	return len(original)
 }
 
 // localCutStart is the first transcript index a cut may shorten: the one

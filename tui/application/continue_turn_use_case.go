@@ -362,7 +362,9 @@ func (u ContinueTurnUseCase) Execute(ctx context.Context, session *domain.Sessio
 		if u.LocalModel != nil && u.LocalModel(model) {
 			localCap = cap
 		}
-		if estimated := u.Scale.Estimate(model, counted); estimated > cap {
+		// A local session's last cut is sent again even when the request
+		// would fit whole (local_context_cuts.go).
+		if estimated := u.Scale.Estimate(model, counted); estimated > cap || localCap > 0 && u.Cuts.at(session.ID()) > 0 {
 			if localCap == 0 {
 				contextSpan.End(DiagnosticErrorInvalidState)
 				return interrupt(u.continueInSuccessor(ctx, session, estimated, cap))

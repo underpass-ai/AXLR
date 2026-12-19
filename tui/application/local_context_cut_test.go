@@ -20,13 +20,17 @@ import (
 // returns every request sent and the session.
 func growingTurn(t *testing.T, cap, requests, pageBytes int) ([]root.CompletionRequest, domain.Session) {
 	t.Helper()
-	sent, session, _, _ := reportedTurn(t, cap, requests, pageBytes)
+	sent, session, _, _ := reportedTurn(t, cap, requests, pageBytes, jitter)
 	return sent, session
 }
 
+// jitter is a server's prompt a few percent above the console's count,
+// varying from one request to the next.
+func jitter(_ root.CompletionRequest, n int) int { return 100 + []int{0, 3, 1, 4, 2}[n%5] }
+
 // reportedTurn is growingTurn with the events the turn emitted and the
 // receipt journal it wrote.
-func reportedTurn(t *testing.T, cap, requests, pageBytes int) ([]root.CompletionRequest, domain.Session, []Event, *memoryReceipts) {
+func reportedTurn(t *testing.T, cap, requests, pageBytes int, percent func(req root.CompletionRequest, n int) int) ([]root.CompletionRequest, domain.Session, []Event, *memoryReceipts) {
 	t.Helper()
 	receipts := &memoryReceipts{}
 	var events []Event
@@ -49,7 +53,7 @@ func reportedTurn(t *testing.T, cap, requests, pageBytes int) ([]root.Completion
 			}
 			sent = append(sent, req)
 			result := assistant("", call(root.ToolCallID(fmt.Sprintf("read-%03d", len(sent))), "read"))
-			result.Usage = &root.TokenUsage{PromptTokens: tokens * (100 + []int{0, 3, 1, 4, 2}[len(sent)%5]) / 100}
+			result.Usage = &root.TokenUsage{PromptTokens: tokens * percent(req, len(sent)) / 100}
 			return result, nil
 		}),
 	}
@@ -103,10 +107,25 @@ func shortenedUntil(req root.CompletionRequest, transcript []root.Message) int {
 // watermark, half the cap, and the next requests send it unchanged: only
 // the new results follow it.
 func TestLocalContextCutsOnceToTheLowWatermarkAndThenOnlyAppends(t *testing.T) {
-	const cap, requests = 60000, 45
-	sent, _ := growingTurn(t, cap, requests, 12<<10)
+	for _, page := range cutPages {
+		t.Run(page.name, func(t *testing.T) { cutsOnceAndAppends(t, page.cap, page.requests, page.bytes) })
+	}
+}
+
+// cutPages are the turns the cut is tested on: 12 KiB pages, and the
+// 4.5 KB the 188 files of issue #313 averaged, where a 2 KiB excerpt saves
+// only about half of each.
+var cutPages = []struct {
+	name                 string
+	cap, requests, bytes int
+}{{"12KiB", 60000, 45, 12 << 10}, {"4.5KB", 30000, 60, 4500}}
+
+func cutsOnceAndAppends(t *testing.T, cap, requests, pageBytes int) {
+	sent, session := growingTurn(t, cap, requests, pageBytes)
+	transcript := session.Messages()
 	counter := &byteCounter{}
 	var cuts []int
+	reached := map[int]bool{}
 	for k := 1; k < len(sent); k++ {
 		previous, next := withoutNote(sent[k-1].Messages), sent[k].Messages
 		if sent[k-1].Messages[0].Content != next[0].Content || fmt.Sprint(sent[k-1].Tools) != fmt.Sprint(sent[k].Tools) {
@@ -116,15 +135,32 @@ func TestLocalContextCutsOnceToTheLowWatermarkAndThenOnlyAppends(t *testing.T) {
 			continue
 		}
 		cuts = append(cuts, k)
-		if tokens := RequestTokens(counter, next[0], sent[k].Tools, withoutNote(next)[1:]); tokens > cap/2 {
-			t.Errorf("the cut of request %d stopped at %d tokens, above the low watermark %d", k+1, tokens, cap/2)
+		// The cut reaches the low watermark, or, when 2 KiB excerpts do
+		// not save that much, shortens every result but the latest step's.
+		if tokens := RequestTokens(counter, next[0], sent[k].Tools, withoutNote(next)[1:]); tokens <= cap/2 {
+			reached[k] = true
+			continue
+		}
+		sentMessages := withoutNote(next)[1:]
+		latest := latestStep(sentMessages)
+		for i, message := range sentMessages[:latest] {
+			if message.Role == root.RoleTool && message.Content == transcript[i].Content {
+				t.Fatalf("the cut of request %d stopped above the low watermark with result %d whole", k+1, i)
+			}
+		}
+		for i, message := range sentMessages[latest:] {
+			if message.Role == root.RoleTool && message.Content != transcript[latest+i].Content {
+				t.Fatalf("the cut of request %d shortened the latest step under the cap", k+1)
+			}
 		}
 	}
-	if len(cuts) == 0 {
-		t.Fatal("the turn outgrew the cap and nothing was cut")
+	if len(cuts) == 0 || !reached[cuts[0]] {
+		t.Fatalf("cuts %v, the first reaching the low watermark %v", cuts, len(cuts) > 0 && reached[cuts[0]])
 	}
+	// After a cut that reached the low watermark the next requests only
+	// append for a while.
 	for i := 1; i < len(cuts); i++ {
-		if apart := cuts[i] - cuts[i-1]; apart < 6 {
+		if apart := cuts[i] - cuts[i-1]; reached[cuts[i-1]] && apart < 6 {
 			t.Errorf("cuts at requests %d and %d, %d apart", cuts[i-1]+1, cuts[i]+1, apart)
 		}
 	}
@@ -135,9 +171,37 @@ func TestLocalContextCutsOnceToTheLowWatermarkAndThenOnlyAppends(t *testing.T) {
 // later cut never rewrites what an earlier one sent: a local server reuses
 // its prefix cache up to there.
 func TestLocalContextCutKeepsThePrefixBeforeTheFirstShortenedResult(t *testing.T) {
-	const cap, requests = 60000, 45
-	sent, session := growingTurn(t, cap, requests, 12<<10)
-	transcript := session.Messages()
+	for _, page := range cutPages {
+		t.Run(page.name, func(t *testing.T) {
+			sent, session := growingTurn(t, page.cap, page.requests, page.bytes)
+			keepsThePrefix(t, sent, session.Messages())
+		})
+	}
+}
+
+// A server whose count falls after the cut brings the uncut request back
+// under the cap: the cut is still sent, or the next requests rewrite the
+// prefix twice, once to undo it and once to cut again.
+func TestLocalContextKeepsTheCutWhenTheUncutRequestFitsAgain(t *testing.T) {
+	cut := false
+	falling := func(req root.CompletionRequest, _ int) int {
+		for _, message := range req.Messages {
+			cut = cut || message.Role == root.RoleTool && strings.Contains(string(message.Content), "axlr_tool_result_excerpt")
+		}
+		if cut {
+			return 100
+		}
+		return 150
+	}
+	sent, session, _, _ := reportedTurn(t, 60000, 30, 12<<10, falling)
+	if !cut {
+		t.Fatal("the turn outgrew the cap and nothing was cut")
+	}
+	keepsThePrefix(t, sent, session.Messages())
+}
+
+func keepsThePrefix(t *testing.T, sent []root.CompletionRequest, transcript []root.Message) {
+	t.Helper()
 	previousUntil := 0
 	for k := 1; k < len(sent); k++ {
 		previous, next := withoutNote(sent[k-1].Messages), sent[k].Messages
@@ -191,9 +255,21 @@ func TestLocalContextCutsRememberForwardAndStayBounded(t *testing.T) {
 // The resumed turn now keeps the earlier turn's results, the oldest
 // shortened and the latest whole, down to the low watermark.
 func TestLocalContextResumedTurnKeepsTheLatestResultsOfTheTurnBefore(t *testing.T) {
-	const cap, reads = 60000, 40
+	// The 4.5 KB pages mirror issue #312: an earlier turn a little past the
+	// cap (853 KB against 196,608 tokens), whose 2 KiB excerpts cannot
+	// bring it down to the low watermark.
+	for _, page := range []struct {
+		name         string
+		reads, bytes int
+	}{{"12KiB", 40, 12 << 10}, {"4.5KB", 58, 4500}} {
+		t.Run(page.name, func(t *testing.T) { resumedTurnKeepsTheLatest(t, page.reads, page.bytes) })
+	}
+}
+
+func resumedTurnKeepsTheLatest(t *testing.T, reads, pageBytes int) {
+	const cap = 60000
 	session := turnSession(t)
-	if err := session.BeginTurn("Read the 40 source files", turnTools()); err != nil {
+	if err := session.BeginTurn("Read the source files", turnTools()); err != nil {
 		t.Fatal(err)
 	}
 	for i := 1; i <= reads; i++ {
@@ -201,15 +277,16 @@ func TestLocalContextResumedTurnKeepsTheLatestResultsOfTheTurnBefore(t *testing.
 		if err := session.CompleteAssistantWithin(assistant("", call(id, "read")), 100); err != nil {
 			t.Fatal(err)
 		}
-		page := root.Text(fmt.Sprintf("file-%03d ", i) + strings.Repeat("const value = 42; ", 12<<10/18))
+		page := root.Text(fmt.Sprintf("file-%03d ", i) + strings.Repeat("const value = 42; ", pageBytes/18))
 		if err := session.RecordToolOutcome(id, domain.DecisionApprove, domain.ToolOutcome{Content: page}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := session.CompleteAssistantWithin(assistant("I read the 40 files."), 100); err != nil {
+	if err := session.CompleteAssistantWithin(assistant("I read the files."), 100); err != nil {
 		t.Fatal(err)
 	}
-	question := root.Text("Without reading again: what does file-040 start with?")
+	lastFile := fmt.Sprintf("file-%03d", reads)
+	question := root.Text("Without reading again: what does " + lastFile + " start with?")
 	if err := session.BeginTurn(question, turnTools()); err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +308,7 @@ func TestLocalContextResumedTurnKeepsTheLatestResultsOfTheTurnBefore(t *testing.
 		Windows:    windows,
 		Models: streamFunc(func(_ context.Context, req root.CompletionRequest, _ func(root.Text) error) (root.CompletionResult, error) {
 			sent = &req
-			return assistant("It starts with file-040."), nil
+			return assistant("It starts with its name."), nil
 		}),
 	}
 	if err := useCase.Execute(context.Background(), &session, ignoreEvent); err != nil || sent == nil {
@@ -244,7 +321,7 @@ func TestLocalContextResumedTurnKeepsTheLatestResultsOfTheTurnBefore(t *testing.
 		checkpoint = checkpoint || strings.Contains(text, "axlr_history_checkpoint")
 		if message.Role == root.RoleTool {
 			results++
-			latest = latest || strings.HasPrefix(text, "file-040 const value")
+			latest = latest || strings.HasPrefix(text, lastFile+" const value")
 		}
 	}
 	if checkpoint || !latest || results != reads {
@@ -266,7 +343,7 @@ func TestLocalContextResumedTurnKeepsTheLatestResultsOfTheTurnBefore(t *testing.
 // The requests that send the cut unchanged report nothing.
 func TestLocalContextCutIsReportedWithWhatItShortened(t *testing.T) {
 	const cap, requests = 60000, 45
-	sent, _, events, receipts := reportedTurn(t, cap, requests, 12<<10)
+	sent, _, events, receipts := reportedTurn(t, cap, requests, 12<<10, jitter)
 	var cuts []int
 	for k := 1; k < len(sent); k++ {
 		if previous := withoutNote(sent[k-1].Messages); firstDifference(previous, sent[k].Messages) != len(previous) {
