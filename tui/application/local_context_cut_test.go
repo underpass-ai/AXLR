@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,6 +20,16 @@ import (
 // returns every request sent and the session.
 func growingTurn(t *testing.T, cap, requests, pageBytes int) ([]root.CompletionRequest, domain.Session) {
 	t.Helper()
+	sent, session, _, _ := reportedTurn(t, cap, requests, pageBytes)
+	return sent, session
+}
+
+// reportedTurn is growingTurn with the events the turn emitted and the
+// receipt journal it wrote.
+func reportedTurn(t *testing.T, cap, requests, pageBytes int) ([]root.CompletionRequest, domain.Session, []Event, *memoryReceipts) {
+	t.Helper()
+	receipts := &memoryReceipts{}
+	var events []Event
 	session := turnSession(t)
 	if err := session.BeginTurn("Read every source file and list its constants", turnTools()); err != nil {
 		t.Fatal(err)
@@ -27,7 +38,7 @@ func growingTurn(t *testing.T, cap, requests, pageBytes int) ([]root.CompletionR
 	var sent []root.CompletionRequest
 	useCase := ContinueTurnUseCase{
 		Store: &memoryStore{}, Successor: &successorStub{}, Tokens: counter, TurnToolCalls: 256,
-		Scale: &TokenScale{}, Cuts: &LocalContextCuts{},
+		Scale: &TokenScale{}, Cuts: &LocalContextCuts{}, Receipts: receipts,
 		LocalModel: func(root.ModelID) bool { return true },
 		ContextCap: func(root.ModelID) int { return cap },
 		Windows:    windowsFunc(func(root.ModelID) domain.ContextWindow { return domain.ContextWindow(cap / 3 * 4) }),
@@ -43,7 +54,8 @@ func growingTurn(t *testing.T, cap, requests, pageBytes int) ([]root.CompletionR
 		}),
 	}
 	for i := 1; i <= requests; i++ {
-		if err := useCase.Execute(context.Background(), &session, ignoreEvent); err != nil {
+		record := func(event Event) error { events = append(events, event); return nil }
+		if err := useCase.Execute(context.Background(), &session, record); err != nil {
 			t.Fatalf("request %d: %v", i, err)
 		}
 		page := root.Text(fmt.Sprintf("file-%03d ", i) + strings.Repeat("const value = 42; ", pageBytes/18))
@@ -51,7 +63,7 @@ func growingTurn(t *testing.T, cap, requests, pageBytes int) ([]root.CompletionR
 			t.Fatal(err)
 		}
 	}
-	return sent, session
+	return sent, session, events, receipts
 }
 
 // withoutNote is a request's messages without the console's note at its
@@ -243,5 +255,73 @@ func TestLocalContextResumedTurnKeepsTheLatestResultsOfTheTurnBefore(t *testing.
 	}
 	if tokens := RequestTokens(counter, sent.Messages[0], sent.Tools, sent.Messages[1:]); tokens > cap {
 		t.Fatalf("sent %d tokens, the cap is %d", tokens, cap)
+	}
+}
+
+// Issue #311: a cut was silent in --json; only the trace showed it, and the
+// model, which saw a file cut short, searched for it again. Each cut is now
+// one event with the request it applies to, the bytes and tokens before
+// and after and the results it shortened, one line of the receipt
+// journal, and a note at the request's tail that names those results.
+// The requests that send the cut unchanged report nothing.
+func TestLocalContextCutIsReportedWithWhatItShortened(t *testing.T) {
+	const cap, requests = 60000, 45
+	sent, _, events, receipts := reportedTurn(t, cap, requests, 12<<10)
+	var cuts []int
+	for k := 1; k < len(sent); k++ {
+		if previous := withoutNote(sent[k-1].Messages); firstDifference(previous, sent[k].Messages) != len(previous) {
+			cuts = append(cuts, k)
+		}
+	}
+	var reported []domain.ContextCompaction
+	for _, event := range events {
+		if event.Kind == EventContextCompacted && event.Compaction != nil {
+			reported = append(reported, *event.Compaction)
+		}
+	}
+	if len(cuts) == 0 || len(reported) != len(cuts) {
+		t.Fatalf("%d cuts, %d reported", len(cuts), len(reported))
+	}
+	journaled := 0
+	for _, entry := range receipts.entries {
+		if entry.Kind == domain.ReceiptContextCompacted {
+			journaled++
+		}
+	}
+	if journaled != len(cuts) {
+		t.Fatalf("%d cuts, %d in the receipt journal", len(cuts), journaled)
+	}
+	for i, k := range cuts {
+		c := reported[i]
+		if c.Request != k+1 || c.BytesAfter >= c.BytesBefore || c.TokensAfter >= c.TokensBefore || c.TokensAfter > cap || c.Cap != cap {
+			t.Fatalf("cut of request %d reported %+v", k+1, c)
+		}
+		if len(c.Shortened) == 0 || c.ShortenedCount < len(c.Shortened) || len(c.Shortened) > MaxCompactionNamed || c.Shortened[0].Tool != "read" {
+			t.Fatalf("cut of request %d named %+v of %d", k+1, c.Shortened, c.ShortenedCount)
+		}
+		note := sent[k].Messages[len(sent[k].Messages)-1]
+		if note.Role != root.RoleUser || !strings.HasPrefix(string(note.Content), "[AXLR] To fit") || !strings.Contains(string(note.Content), string(c.Shortened[0].Call)) {
+			t.Fatalf("the cut request ends with %q", note.Content)
+		}
+		if k+1 < len(sent) && len(withoutNote(sent[k+1].Messages)) != len(sent[k+1].Messages) && !slices.Contains(cuts, k+1) {
+			t.Fatalf("request %d repeats the note of the cut before it", k+2)
+		}
+	}
+}
+
+// The note names at most the bounded few results, says how many more, and
+// names a checkpoint and a fold.
+func TestLocalCutNoteNamesWhatTheCutDid(t *testing.T) {
+	note := localCutNote(domain.ContextCompaction{
+		Shortened:      []domain.CompactedResult{{Call: "read-1", Tool: "local_read"}, {Call: "grep-2", Tool: "local_grep"}},
+		ShortenedCount: 5, CheckpointFrom: 1, CheckpointUntil: 40, Folded: true,
+	})
+	for _, want := range []string{localCutNotePrefix, "5 tool result(s)", "local_read read-1, local_grep grep-2 and 3 more", "Messages 1–39 are summarized in a checkpoint", "folded into one note"} {
+		if !strings.Contains(note, want) {
+			t.Fatalf("%q lacks %q", note, want)
+		}
+	}
+	if bare := localCutNote(domain.ContextCompaction{}); strings.Contains(bare, "tool result") || strings.Contains(bare, "checkpoint") {
+		t.Fatalf("%q", bare)
 	}
 }

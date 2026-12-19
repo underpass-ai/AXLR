@@ -44,6 +44,9 @@ func foldingUseCase(t *testing.T, cap int, check func(root.CompletionRequest)) (
 			if tokens := RequestTokens(counter, req.Messages[0], req.Tools, req.Messages[1:]); tokens > cap {
 				t.Fatalf("sent %d tokens, input budget is %d", tokens, cap)
 			}
+			// The note about the cut, at the request's tail, is checked
+			// in local_context_cut_test.go.
+			req.Messages = withoutNote(req.Messages)
 			check(req)
 			return assistant("done"), nil
 		}),

@@ -35,6 +35,13 @@ type localFit struct {
 	// Until is where its cut stopped (LocalContextCuts): every finished
 	// result before it went out shortened.
 	Until int
+	// Cut is true when the request is not the session's last cut sent
+	// again: it shortened more, gave turns up to a checkpoint or folded.
+	// Shortened names the results it shortened, oldest first, and Folded
+	// says it folded the turn's oldest steps.
+	Cut       bool
+	Shortened []domain.CompactedResult
+	Folded    bool
 }
 
 // compactLocalRequest fits a local model's request under cap. It sends
@@ -61,7 +68,9 @@ func (u ContinueTurnUseCase) compactLocalRequest(req root.CompletionRequest, ori
 	}
 	candidate.Messages = append([]root.Message(nil), req.Messages...)
 	// shorten cuts the finished result at index to size and reports the
-	// tokens it saved.
+	// tokens it saved; once the last cut is sent again, what it shortens
+	// is the new cut's.
+	named := map[root.ToolCallID]bool{}
 	shorten := func(index, size int) int {
 		message := original[index]
 		name := callNames[message.ToolCallID]
@@ -79,6 +88,10 @@ func (u ContinueTurnUseCase) compactLocalRequest(req root.CompletionRequest, ori
 			return 0
 		}
 		projected.Content = root.Text(content)
+		if fit.Cut && !named[message.ToolCallID] {
+			named[message.ToolCallID] = true
+			fit.Shortened = append(fit.Shortened, domain.CompactedResult{Call: message.ToolCallID, Tool: name})
+		}
 		return saved
 	}
 	fitted := func() (root.CompletionRequest, int, localFit, error) {
@@ -96,6 +109,7 @@ func (u ContinueTurnUseCase) compactLocalRequest(req root.CompletionRequest, ori
 			// and adds what came after it.
 			return fitted()
 		}
+		fit.Cut = true
 		next := max(until, from)
 		for ; next < len(original) && u.Scale.Estimate(req.Model, remaining) > localLowWater(cap); next++ {
 			remaining -= shorten(next, localCutExcerptBytes)
@@ -107,6 +121,7 @@ func (u ContinueTurnUseCase) compactLocalRequest(req root.CompletionRequest, ori
 	}
 	// Every result is shortened and the request still does not fit: closed
 	// turns give way to one checkpoint.
+	fit.Cut = true
 	var full *LocalContextLimitError
 	result, resultCount, err := u.compactLocalHistory(candidate, original, projection, budget, cap)
 	if !errors.As(err, &full) {
@@ -144,6 +159,7 @@ func (u ContinueTurnUseCase) compactLocalRequest(req root.CompletionRequest, ori
 	// Shortened results still do not fit: the oldest steps of the turn fold
 	// into one note and the latest stay whole.
 	if folded, foldedCount, ok := u.foldActiveTurn(req, candidate, original, projection, budget, cap); ok {
+		fit.Folded = true
 		return folded, foldedCount, fit, nil
 	}
 	return result, resultCount, fit, err

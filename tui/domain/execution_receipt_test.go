@@ -26,6 +26,7 @@ func TestExecutionReceiptReadsTheJournal(t *testing.T) {
 		{Kind: ReceiptCallStarted, At: at(1000), Call: "one"},
 		{Kind: ReceiptCallEnded, At: at(1012), Call: "one"},
 		{Kind: ReceiptRequestStarted, At: at(1100), Model: "test/model"},
+		{Kind: ReceiptContextCompacted, At: at(4990)},
 		{Kind: ReceiptRequestStarted, At: at(5000), Model: "test/model"},
 		{Kind: ReceiptRequestEnded, At: at(5400), Status: ReceiptRequestCompleted, Usage: UsageSample{PromptTokens: 120, CompletionTokens: 4}},
 	}
@@ -34,8 +35,10 @@ func TestExecutionReceiptReadsTheJournal(t *testing.T) {
 	if receipt.Status != ExecutionCompleted || receipt.Session != s.ID() || !receipt.Complete || !receipt.StartedAt.Equal(s.Export().MessageTimes[0]) || !receipt.EndedAt.Equal(at(5400)) {
 		t.Fatalf("%+v", receipt)
 	}
-	if len(receipt.Requests) != 3 {
-		t.Fatalf("requests %+v", receipt.Requests)
+	// The cut journaled before the third request is counted, never
+	// itemized as a request (issue #311).
+	if len(receipt.Requests) != 3 || receipt.Compactions != 1 {
+		t.Fatalf("requests %+v compactions %d", receipt.Requests, receipt.Compactions)
 	}
 	first, cut, last := receipt.Requests[0], receipt.Requests[1], receipt.Requests[2]
 	if first.Index != 1 || first.Duration != 900*time.Millisecond || first.Status != ReceiptRequestCompleted || first.Model != "test/model" || first.Usage.Provider != "Anthropic" {

@@ -325,8 +325,10 @@ func (u ContinueTurnUseCase) Execute(ctx context.Context, session *domain.Sessio
 	counted := 0
 	localCap := 0
 	// localCut is where the cut of a compacted local request stopped,
-	// remembered once the request is sent.
+	// remembered once the request is sent, and compaction what a new cut
+	// did, reported then.
 	var localCut localFit
+	var compaction *domain.ContextCompaction
 	// An execution's routing chooses the model of each request among its
 	// candidates; past every candidate's cap the turn continues in a
 	// successor, as past the session model's (model_routing.go).
@@ -386,10 +388,14 @@ func (u ContinueTurnUseCase) Execute(ctx context.Context, session *domain.Sessio
 					fitted, fittedCount, fit, fitErr = asCounted.compactLocalRequest(req, messages, &projection, projectionBudget(u.Windows, *session), cap, u.Cuts.at(session.ID()))
 				}
 			}
+			uncutCount := counted
 			req, counted, localCut = fitted, fittedCount, fit
 			if fitErr != nil {
 				contextSpan.End(DiagnosticErrorInvalidState)
 				return interrupt(fitErr)
+			}
+			if localCut.Cut {
+				req, counted, compaction = u.reportLocalCut(ctx, *session, retryReq, req, uncutCount, counted, cap, before, projection, localCut)
 			}
 		}
 	}
@@ -419,7 +425,7 @@ func (u ContinueTurnUseCase) Execute(ctx context.Context, session *domain.Sessio
 		return interrupt(err)
 	}
 	if localCap > 0 && (projection.DroppedMessages > 0 || projection.TurnCompacted) {
-		if err := emit(Event{Kind: EventContextCompacted}); err != nil {
+		if err := emit(Event{Kind: EventContextCompacted, Compaction: compaction}); err != nil {
 			return interrupt(err)
 		}
 	}
@@ -496,7 +502,7 @@ func (u ContinueTurnUseCase) Execute(ctx context.Context, session *domain.Sessio
 		route = domain.RouteRanked
 		_ = emit(Event{Kind: EventModelRouted, Model: req.Model, Route: route})
 	}
-	u.Cuts.remember(session.ID(), localCut.Until)
+	u.sentLocalCut(ctx, *session, localCut, compaction)
 	result, meter, err := ask(req, route)
 	if localCap > 0 && fallsBack(ctx, err, meter, draft.Len()) {
 		if retryCap := localContextRetryCap(err, counted, localCap); retryCap > 0 {
@@ -524,12 +530,17 @@ func (u ContinueTurnUseCase) Execute(ctx context.Context, session *domain.Sessio
 			req, projection = retryReq, retryProjection
 			asCounted := u
 			asCounted.Scale = nil
+			uncutCount := RequestTokens(u.Tokens, req.Messages[0], req.Tools, req.Messages[1:])
 			req, counted, localCut, fitErr = asCounted.compactLocalRequest(req, messages, &projection, projectionBudget(u.Windows, *session), retryCap, u.Cuts.at(session.ID()))
 			if fitErr != nil {
 				return interrupt(errors.Join(err, fitErr))
 			}
-			u.Cuts.remember(session.ID(), localCut.Until)
-			if err := emit(Event{Kind: EventContextCompacted}); err != nil {
+			compaction = nil
+			if localCut.Cut {
+				req, counted, compaction = asCounted.reportLocalCut(ctx, *session, retryReq, req, uncutCount, counted, retryCap, retryProjection, projection, localCut)
+			}
+			u.sentLocalCut(ctx, *session, localCut, compaction)
+			if err := emit(Event{Kind: EventContextCompacted, Compaction: compaction}); err != nil {
 				return interrupt(err)
 			}
 			result, meter, err = ask(req, domain.RouteRetry)
