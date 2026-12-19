@@ -70,6 +70,39 @@ func TestAnExecutionBudgetRaisesTheTurnLimit(t *testing.T) {
 	}
 }
 
+// What a request has left for a Jev follow-up is counted against the
+// allowance the turn runs under, the execution's when it is larger, and
+// never past what the execution's own tool_calls leave (issue #315).
+func TestRequestCallsLeftFollowTheTurnsAllowance(t *testing.T) {
+	s := budgetSession(t)
+	must(t, answerCalls(t, &s, 32, "a", 20))
+	if left := s.RequestCallsLeft(32); left != 12 {
+		t.Fatalf("without a budget: %d left, want 12", left)
+	}
+	raised := budgetSession(t)
+	budget, err := NewExecutionBudget(0, 0, 120, 0)
+	must(t, err)
+	must(t, raised.SetBudget(budget, time.Now(), UsageLedger{}))
+	for _, prefix := range []string{"a", "b", "c"} {
+		must(t, answerCalls(t, &raised, 32, prefix, 30))
+	}
+	if left := raised.RequestCallsLeft(32); left != 30 {
+		t.Fatalf("90 calls under tool_calls 120: %d left, want 30", left)
+	}
+	small := budgetSession(t)
+	budget, err = NewExecutionBudget(0, 0, 10, 0)
+	must(t, err)
+	must(t, small.SetBudget(budget, time.Now(), UsageLedger{}))
+	must(t, answerCalls(t, &small, 32, "a", 9))
+	if left := small.RequestCallsLeft(32); left != 1 {
+		t.Fatalf("9 calls under tool_calls 10: %d left, want 1", left)
+	}
+	must(t, answerCalls(t, &small, 32, "b", 1))
+	if left := small.RequestCallsLeft(32); left != 0 {
+		t.Fatalf("the budget's calls spent: %d left, want 0", left)
+	}
+}
+
 // A budget note joins the running turn without restarting the budget, and a
 // saved transcript with one replays to the same count.
 func TestABudgetNoteJoinsTheTurnWithoutRestartingTheBudget(t *testing.T) {

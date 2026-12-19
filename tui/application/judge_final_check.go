@@ -65,7 +65,7 @@ func checkFinalAnswer(ctx context.Context, s *domain.Session, u ContinueTurnUseC
 	if personDecided(messages[start:]) {
 		return false, nil
 	}
-	left := u.turnLimit() - s.RequestCallsUsed()
+	left := s.RequestCallsLeft(u.turnLimit())
 	if left <= 0 {
 		return false, nil
 	}
