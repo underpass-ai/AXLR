@@ -40,19 +40,25 @@ const (
 	// FinalCheckRequestsOnHost: the session's routing keeps every request on
 	// this machine, Jev's questions included.
 	FinalCheckRequestsOnHost = "requests_on_host"
-	// FinalCheckEvidenceTooLarge: the evidence axlr-v2 sends cannot go
-	// whole.
+	// FinalCheckEvidenceTooLarge: the evidence axlr-v2 sends whole, every
+	// tool result in full, exceeds one judgement's state (24 KiB), and the
+	// policy cuts nothing to fit: a long turn under axlr-v2 usually ends
+	// here.
 	FinalCheckEvidenceTooLarge = "evidence_too_large"
+	// FinalCheckEvidenceUnreadable: the request's evidence could not be
+	// read, such as a call whose arguments are not JSON.
+	FinalCheckEvidenceUnreadable = "evidence_unreadable"
 )
 
 // finalCheckSkips says each reason in the app log's words.
 var finalCheckSkips = map[string]string{
-	FinalCheckToolCallsSpent:   "the request has no tool call left for a follow-up",
-	FinalCheckRequestsSpent:    "the execution's budget has no model request left",
-	FinalCheckPersonDecided:    "the person denied or cancelled a call of the request",
-	FinalCheckJevRefused:       "Jev is refused for the rest of this console",
-	FinalCheckRequestsOnHost:   "the session's routing keeps its requests on this machine",
-	FinalCheckEvidenceTooLarge: "the request's evidence is too large to send whole",
+	FinalCheckToolCallsSpent:     "the request has no tool call left for a follow-up",
+	FinalCheckRequestsSpent:      "the execution's budget has no model request left",
+	FinalCheckPersonDecided:      "the person denied or cancelled a call of the request",
+	FinalCheckJevRefused:         "Jev is refused for the rest of this console",
+	FinalCheckRequestsOnHost:     "the session's routing keeps its requests on this machine",
+	FinalCheckEvidenceTooLarge:   "the request's evidence is too large to send whole (axlr-v2 sends every tool result in full, at most 24 KiB)",
+	FinalCheckEvidenceUnreadable: "the request's evidence could not be read",
 }
 
 // FinalCheckOutcome is one final check's end: its status, why it was

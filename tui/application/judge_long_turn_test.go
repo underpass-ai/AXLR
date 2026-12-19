@@ -212,3 +212,31 @@ func TestJudgeFinalCheckSkipsThePersonsDecisionAloud(t *testing.T) {
 		t.Fatalf("a follow-up reported %+v (%v)", events, err)
 	}
 }
+
+// Under axlr-v2 the final check sends the request's evidence whole, every
+// tool result in full, or not at all: a long turn whose evidence fits is
+// checked, and one past one judgement's 24 KiB is skipped aloud, never
+// cut to fit (lab parity).
+func TestJudgeFinalCheckUnderAXLRv2OnLongTurns(t *testing.T) {
+	budget, err := domain.NewExecutionBudget(0, 0, 120, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decisions := JudgeDecisions{Policy: JudgePolicyAXLRv2, Model: v2Model}
+	stub := &judgeStub{verdict: JudgementVerdict{Model: v2Model, Yes: yes(0.9)}}
+	_, _, events := judgedLongTurn(t, &Judge{Port: stub, FinalCheck: true, Decisions: decisions}, 0, &budget, 2, 20)
+	if got := finalChecks(events); len(stub.questions) != 1 || len(got) != 1 || got[0].Status != FinalCheckPassed {
+		t.Fatalf("40 short results under axlr-v2: Jev asked %d times, checks %+v", len(stub.questions), got)
+	}
+	stub = &judgeStub{verdict: JudgementVerdict{Model: v2Model, Yes: yes(0.9)}}
+	var lines []string
+	_, _, events = judgedLongTurn(t, &Judge{Port: stub, FinalCheck: true, Decisions: decisions}, 0, &budget, 3, 30, func(u *AgentTurnUseCase) {
+		u.Continue.Log = func(line string) { lines = append(lines, line) }
+		u.Tools = toolFunc(func(context.Context, domain.ToolIdentity, root.JSONValue) (domain.ToolOutcome, error) {
+			return domain.ToolOutcome{Content: root.Text(strings.Repeat("page text ", 100))}, nil
+		})
+	})
+	if got := finalChecks(events); len(stub.questions) != 0 || len(got) != 1 || got[0].Reason != FinalCheckEvidenceTooLarge || len(lines) != 1 || !strings.Contains(lines[0], "24 KiB") {
+		t.Fatalf("90 page results under axlr-v2: Jev asked %d times, checks %+v, log %q", len(stub.questions), got, lines)
+	}
+}

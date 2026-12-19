@@ -61,7 +61,10 @@ func checkFinalAnswer(ctx context.Context, s *domain.Session, u ContinueTurnUseC
 		if u.Diagnostics != nil && u.Judge.Decisions.v2() {
 			_ = u.Diagnostics.Record(DiagnosticEvent{Stage: DiagnosticJudgement, ErrorClass: DiagnosticErrorInvalidState})
 		}
-		return skip(FinalCheckEvidenceTooLarge)
+		if errors.Is(err, ErrJudgeEvidenceTooLarge) {
+			return skip(FinalCheckEvidenceTooLarge)
+		}
+		return skip(FinalCheckEvidenceUnreadable)
 	}
 	started := time.Now()
 	verdict, err := u.Judge.Port.Judge(ctx, question)
