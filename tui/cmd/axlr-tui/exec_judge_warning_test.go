@@ -81,3 +81,44 @@ func TestExecJSONSaysHowTheFinalCheckEnded(t *testing.T) {
 		}
 	}
 }
+
+// pricedPort answers yes, billed as OpenRouter bills Jev.
+type pricedPort struct{ cost *float64 }
+
+func (p pricedPort) Judge(context.Context, application.JudgementQuestion) (application.JudgementVerdict, error) {
+	yes := 0.9
+	return application.JudgementVerdict{Model: "jev-1.14", Yes: &yes, Cost: p.cost}, nil
+}
+
+// Issue #318: the receipt and the result line count Jev's calls and their
+// cost beside the model's usage; a call through TypeSafe's own API, which
+// reports no cost, leaves cost_usd null rather than 0.
+func TestExecReceiptAndResultCountJevsCalls(t *testing.T) {
+	billed := 0.00012
+	for want, port := range map[string]pricedPort{
+		`"jev":{"calls":1,"failed":0,"cost_usd":0.00012,"cost_calls":1}`: {cost: &billed},
+		`"jev":{"calls":1,"failed":0,"cost_usd":null,"cost_calls":0}`:    {},
+	} {
+		judge := &application.Judge{Port: &application.GuardedJudgement{Port: application.JournaledJudgement{Port: port}}, FinalCheck: true}
+		store, err := storage.New(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		session, _ := domain.NewSession("0123456789abcdef0123456789abcdef", domain.Workspace(t.TempDir()), "test/model")
+		continued := application.ContinueTurnUseCase{Models: answerModel{}, Store: store, Receipts: store, Usage: store, Judge: judge}
+		var out, stderr bytes.Buffer
+		_, code := execTurn(withJudge(context.Background(), judge), application.StartTurnUseCase{Catalog: noTools{}, Store: store, Continue: continued}, application.AgentTurnUseCase{Continue: continued}, store, session, "Say only: ok", nil, true, &out, &stderr)
+		store.Close()
+		lines := map[string]string{}
+		for _, raw := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+			var line struct {
+				Type string `json:"type"`
+			}
+			_ = json.Unmarshal([]byte(raw), &line)
+			lines[line.Type] = raw
+		}
+		if code != execCompleted || !strings.Contains(lines["result"], want) || !strings.Contains(lines["receipt"], want) {
+			t.Fatalf("code %d, want %s in\nreceipt %s\nresult %s", code, want, lines["receipt"], lines["result"])
+		}
+	}
+}

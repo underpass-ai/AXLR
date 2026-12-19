@@ -431,6 +431,7 @@ components:
         error: {type: string}
         tool_calls: {type: array, items: {$ref: '#/components/schemas/ExecutionCall'}}
         usage: {$ref: '#/components/schemas/ExecutionUsage'}
+        jev: {$ref: '#/components/schemas/ExecutionJev'}
         artifacts: {type: array, items: {$ref: '#/components/schemas/ExecutionArtifact'}, description: What the execution delivered with axlr_deliver, in every session it spanned, in delivery order; a later delivery of the same reference replaces the earlier one.}
         correlation: {$ref: '#/components/schemas/ExecutionCorrelation'}
     ExecutionReceipt:
@@ -483,6 +484,7 @@ components:
         requests: {type: array, items: {$ref: '#/components/schemas/ReceiptRequest'}}
         tool_calls: {type: array, items: {$ref: '#/components/schemas/ReceiptCall'}}
         total: {$ref: '#/components/schemas/ExecutionUsage'}
+        jev: {$ref: '#/components/schemas/ExecutionJev'}
         complete: {type: boolean, description: Every request the ledgers counted and every call that ran is itemized.}
     ReceiptRequest:
       type: object
@@ -631,6 +633,15 @@ components:
         task_id: {type: string, maxLength: 128}
         execution_id: {type: string, maxLength: 128}
         trace_id: {type: string, maxLength: 128}
+    ExecutionJev:
+      type: object
+      description: What the execution's calls to Jev, the TypeSafe judge, came to, beside the model's usage, from the sessions' receipt journals; absent when Jev was not called.
+      required: [calls, failed, cost_usd, cost_calls]
+      properties:
+        calls: {type: integer, description: Every call made to Jev (the final check, axlr_judge, the settlement).}
+        failed: {type: integer, description: Calls Jev did not answer (an error, a refusal, a timeout, a cancellation).}
+        cost_usd: {type: [number, 'null'], description: Dollars of the cost_calls; null when no call reported a cost, as through TypeSafe's own API.}
+        cost_calls: {type: integer, description: Calls whose provider reported a cost (OpenRouter's usage.cost).}
     ExecutionUsage:
       type: object
       required: [requests, prompt_tokens, cached_tokens, cache_write_tokens, completion_tokens, reasoning_tokens, cost_usd, cost_requests, unmetered_requests]

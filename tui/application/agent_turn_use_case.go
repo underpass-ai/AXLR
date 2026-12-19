@@ -31,6 +31,8 @@ func (u AgentTurnUseCase) Execute(ctx context.Context, s *domain.Session, emit f
 	// goes on the loop's trace records (execution_budget.go).
 	ctx, cancel := executionDeadline(ctx, *s)
 	defer cancel()
+	// Jev's calls of the turn go to the session's receipt (issue #318).
+	ctx = withJudgeReceipt(ctx, u.Continue.Receipts, s.ID())
 	defer func() { returnErr = settleBudget(ctx, u.Continue.Store, s, returnErr) }()
 	u.Continue.Diagnostics = sessionDiagnostics(u.Continue.Diagnostics, *s)
 	for {

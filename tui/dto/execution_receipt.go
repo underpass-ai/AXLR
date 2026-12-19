@@ -26,5 +26,6 @@ type ExecutionReceipt struct {
 	Requests    []ReceiptRequest      `json:"requests"`
 	Calls       []ReceiptCall         `json:"tool_calls"`
 	Total       ExecutionUsage        `json:"total"`
+	Jev         *ExecutionJev         `json:"jev,omitempty"`
 	Complete    bool                  `json:"complete"`
 }

@@ -450,6 +450,7 @@ func execLoop(ctx context.Context, first execStep, start application.StartTurnUs
 				entry.Ledger = ledger
 			}
 			entry.Entries, _ = usage.LoadReceipt(context.WithoutCancel(ctx), each.ID())
+			result.AddJev(entry.Entries)
 		}
 		read = append(read, entry)
 	}

@@ -300,6 +300,7 @@ The result lists every artifact of the sessions the execution spanned, in delive
     {"call_id": "exec-1", "tool": "local_exec", "status": "pending"}
   ],
   "usage": {"requests": 2, "prompt_tokens": 3120, "cached_tokens": 2048, "cache_write_tokens": 0, "completion_tokens": 96, "reasoning_tokens": 40, "cost_usd": 0.0021, "cost_requests": 2, "unmetered_requests": 0},
+  "jev": {"calls": 1, "failed": 0, "cost_usd": 0.00012, "cost_calls": 1},
   "artifacts": [{"name": "plan.md", "media_type": "text/markdown", "size": 412, "sha256": "5e0b…", "reference": ".axlr/deliverables/6c1f…/plan.md", "description": "The steps before the file is created", "source": "inline", "session_id": "6c1f…", "call_id": "deliver-1"}]
 }
 ```
@@ -314,6 +315,7 @@ The result lists every artifact of the sessions the execution spanned, in delive
 | `error` | With `failed`, `interrupted` or `budget_exceeded`: why; a budget's error names the limit, `budget: requests 20 reached`, and a model that kept repeating a failure the tool, `tool loop: axlr_remember failed 3 times in a row with the same error, so the run stopped: …` |
 | `tool_calls` | Every call of the session: `decision` is `approve`, `auto_approve` or `deny`; `status` is `pending`, `forbidden` (the execution's policy refused it outside the model), `denied`, `completed`, `failed` or `uncertain` (interrupted after it may have run) |
 | `usage` | The ledgers of the spanned sessions, summed; `cost_usd` sums the `cost_requests` that reported a cost, and `unmetered_requests` the ones that reported none |
+| `jev` | The execution's calls to Jev, the TypeSafe judge (the final check, `axlr_judge`, the settlement at a turn's end), which are no model requests and are not in `usage`: `calls`, `failed` (the ones Jev did not answer: an error, a refusal, a timeout, a cancellation), and `cost_usd`, the dollars of the `cost_calls` whose provider reported a cost (OpenRouter's `usage.cost`); `cost_usd` is null when none did, as through TypeSafe's own API (`jev.provider` `typesafe`), which reports no cost, so an unknown cost never reads as 0. Read from the sessions' receipt journals; absent when Jev was not called (since 19 December 2026, issue #318) |
 | `artifacts` | What the execution delivered with `axlr_deliver` ([above](#artifacts)), in every session it spanned; empty when it delivered nothing |
 | `correlation` | The execution's correlation ids, as given; absent without any |
 | `warnings` | What the run could not do as configured, one line each, such as `Jev is unavailable for the rest of this console: TypeSafe refused: no API credits (HTTP 402)…`; absent when there is nothing to say (since 30 November 2026) |
@@ -333,7 +335,7 @@ Where the result is:
 
 ## Receipt
 
-The receipt is the execution's account for an audit: every model request with its model, provider, usage and cost, every tool call with hashes of what it was given and what it returned, and what the execution ran under. It is read from the session and its receipt journal, which AXLR writes as each request and call starts and ends, so it survives a restart: a request or call the process died in is listed as such.
+The receipt is the execution's account for an audit: every model request with its model, provider, usage and cost, every tool call with hashes of what it was given and what it returned, Jev's calls and their cost, and what the execution ran under. It is read from the session and its receipt journal, which AXLR writes as each request and call starts and ends, so it survives a restart: a request or call the process died in is listed as such.
 
 ```json
 {
@@ -357,6 +359,7 @@ The receipt is the execution's account for an audit: every model request with it
     {"session_id": "6c1f…", "call_id": "read-1", "tool": "local_read", "arguments_sha256": "0b6e…", "outcome_sha256": "e3b4…", "decision": "auto_approve", "status": "completed", "started_at": "2026-10-25T09:14:04.650Z", "duration_ms": 3}
   ],
   "total": {"requests": 2, "prompt_tokens": 3120, "cached_tokens": 2048, "cache_write_tokens": 0, "completion_tokens": 96, "reasoning_tokens": 0, "cost_usd": 0.0021, "cost_requests": 1, "unmetered_requests": 0},
+  "jev": {"calls": 1, "failed": 0, "cost_usd": 0.00012, "cost_calls": 1},
   "complete": true
 }
 ```
@@ -374,6 +377,7 @@ The receipt is the execution's account for an audit: every model request with it
 | `requests` | Every model request of the spanned sessions, in order. `index` counts from 1 in each session; `model` is the one asked for, the one the routing chose when the execution has one, and `provider` who served it, when the endpoint says; `route` is `ranked` (the routing ranked it first), `fallback` (the one ranked first failed and this one took the request again) or `retry` (the provider failed the request before showing anything, with an error that may pass, and the same model was asked again: up to two retries, 2 and 8 seconds after the failure, each counted by the budget; a routing with another candidate falls back instead), absent otherwise. `status` is `completed`, `failed`, `cancelled` or `interrupted` (the process died during it: tokens and cost unknown). `cost_usd` is null when the request reported none; `unmetered` marks a request whose tokens are estimates |
 | `tool_calls` | Every call of the spanned sessions, in order, as the result's `tool_calls` with `arguments_sha256` (the call's arguments as the session keeps them, compact JSON), `outcome_sha256` (its result's text; absent while pending), and `started_at` and `duration_ms` for a call that ran (absent for one refused, or one that never ended) |
 | `total` | The requests above, summed as the result's `usage` is |
+| `jev` | Jev's calls, as in the result: every call journaled as it ends, with how it ended and its cost, so it survives a restart; absent when Jev was not called. |
 | `complete` | True when every request the sessions' ledgers counted and every call that ran is itemized; false for a session that predates receipts, a journal line a crash cut or a journal past its bound (4 MiB a session) |
 
 The receipt covers the whole session, every turn of it, as the result's `tool_calls` do. A request the process died in is in no ledger: the receipt lists it `interrupted` and counts it in `total.requests` and `total.unmetered_requests`, so its `total` can exceed the result's `usage` by those requests.

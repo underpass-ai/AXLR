@@ -36,6 +36,9 @@ type ExecutionReceipt struct {
 	Calls       []ReceiptCall
 	// Total sums the requests listed, as the result's usage sums ledgers.
 	Total ExecutionUsage
+	// Jev counts the execution's calls to Jev, which are no model
+	// requests: Total leaves them out.
+	Jev JevUsage
 	// Complete is true when every request the ledgers counted and every
 	// call that ran is itemized.
 	Complete bool
@@ -49,6 +52,7 @@ func NewExecutionReceipt(result ExecutionResult, sessions []ReceiptSession) Exec
 		state := read.Session.Export()
 		requests, ended := receiptRequests(state.ID, read.Entries)
 		receipt.Requests = append(receipt.Requests, requests...)
+		receipt.Jev.Add(read.Entries)
 		calls, timed := receiptCalls(state, read.Entries)
 		receipt.Calls = append(receipt.Calls, calls...)
 		if ended < read.Ledger.Requests || !timed {

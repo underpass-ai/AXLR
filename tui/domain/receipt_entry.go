@@ -21,7 +21,9 @@ type ReceiptEntry struct {
 	Model axlr.ModelID
 	Route RouteReason
 	// Usage and Status are what an ended request consumed, as its ledger
-	// sample says, and how it ended (request.ended).
+	// sample says, and how it ended (request.ended); for a Jev call, its
+	// time, its cost when the provider reported one, and how it ended
+	// (judgement.ended).
 	Usage  UsageSample
 	Status ReceiptRequestStatus
 	// Call names the tool call (call.started, call.ended).
@@ -46,11 +48,11 @@ func (e ReceiptEntry) Validate() error {
 		default:
 			return errors.New("a request's route is ranked, fallback or retry")
 		}
-	case ReceiptRequestEnded:
+	case ReceiptRequestEnded, ReceiptJudgementEnded:
 		switch e.Status {
 		case ReceiptRequestCompleted, ReceiptRequestFailed, ReceiptRequestCancelled:
 		default:
-			return errors.New("an ended request needs how it ended")
+			return errors.New("an ended request or Jev call needs how it ended")
 		}
 	default:
 		if e.Call == "" {
