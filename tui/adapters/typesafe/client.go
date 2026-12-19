@@ -186,16 +186,25 @@ func (c *Client) verdict(data []byte, question application.JudgementQuestion) (a
 	var wire struct {
 		Model   string                     `json:"model"`
 		Answers map[string]json.RawMessage `json:"answers"`
+		Usage   struct {
+			Cost *float64 `json:"cost"`
+		} `json:"usage"`
 	}
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return application.JudgementVerdict{}, errors.New("invalid " + c.provider.Display + " response")
 	}
+	// A request that was answered was billed, whatever the answer: its
+	// cost goes with a refused answer too, for the receipt (issue #318).
+	cost := c.cost(wire.Usage.Cost)
+	fail := func(err error) (application.JudgementVerdict, error) {
+		return application.JudgementVerdict{Cost: cost}, err
+	}
 	if !c.provider.answeredBy(wire.Model, c.model) {
-		return application.JudgementVerdict{}, fmt.Errorf("%s answered with model %q, not the configured %q", c.provider.Display, bounded(wire.Model), c.model)
+		return fail(fmt.Errorf("%s answered with model %q, not the configured %q", c.provider.Display, bounded(wire.Model), c.model))
 	}
 	raw, ok := wire.Answers[questionKey]
 	if !ok || len(wire.Answers) != 1 {
-		return application.JudgementVerdict{}, errors.New("TypeSafe answers do not match the question sent")
+		return fail(errors.New("TypeSafe answers do not match the question sent"))
 	}
 	var answer struct {
 		Type          string              `json:"type"`
@@ -205,21 +214,21 @@ func (c *Client) verdict(data []byte, question application.JudgementQuestion) (a
 		Confidence    *float64            `json:"confidence"`
 	}
 	if err := json.Unmarshal(raw, &answer); err != nil {
-		return application.JudgementVerdict{}, errors.New("invalid TypeSafe answer")
+		return fail(errors.New("invalid TypeSafe answer"))
 	}
 	// The verdict names the model as configured, which the check above
 	// matched: the axlr-v2 validation compares it with the pinned id, and
 	// OpenRouter's snapshot id would not equal it.
-	verdict := application.JudgementVerdict{Model: c.model}
+	verdict := application.JudgementVerdict{Model: c.model, Cost: cost}
 	if len(question.Options) == 0 {
 		if answer.Type != "noul" || !probability(answer.Noul) {
-			return application.JudgementVerdict{}, errors.New("TypeSafe returned an invalid yes/no answer")
+			return fail(errors.New("TypeSafe returned an invalid yes/no answer"))
 		}
 		verdict.Yes = answer.Noul
 		return verdict, nil
 	}
 	if answer.Type != "choice" || !probability(answer.Confidence) || len(answer.Probabilities) != len(question.Options) {
-		return application.JudgementVerdict{}, errors.New("TypeSafe returned an invalid choice answer")
+		return fail(errors.New("TypeSafe returned an invalid choice answer"))
 	}
 	// A null probability is no probability: decoded into a float64 it
 	// would read as 0 and pass for an answer.
@@ -228,16 +237,28 @@ func (c *Client) verdict(data []byte, question application.JudgementQuestion) (a
 	for _, option := range question.Options {
 		p, ok := answer.Probabilities[option]
 		if !ok || !probability(p) {
-			return application.JudgementVerdict{}, errors.New("TypeSafe probabilities do not cover the options offered")
+			return fail(errors.New("TypeSafe probabilities do not cover the options offered"))
 		}
 		probabilities[option] = *p
 		offered = offered || option == answer.Choice
 	}
 	if !offered {
-		return application.JudgementVerdict{}, errors.New("TypeSafe chose an option that was not offered")
+		return fail(errors.New("TypeSafe chose an option that was not offered"))
 	}
 	verdict.Choice, verdict.Probabilities, verdict.Confidence = answer.Choice, probabilities, answer.Confidence
 	return verdict, nil
+}
+
+// cost is the dollars OpenRouter reports it billed for a request, in the
+// answer's usage.cost; nil when it reports none. TypeSafe's own API
+// reports tokens only, so its calls have no known cost, which is not a
+// cost of zero.
+func (c *Client) cost(reported *float64) *float64 {
+	if c.provider.Name != ProviderOpenRouter || reported == nil || math.IsNaN(*reported) || math.IsInf(*reported, 0) || *reported < 0 {
+		return nil
+	}
+	cost := *reported
+	return &cost
 }
 
 func probability(p *float64) bool {

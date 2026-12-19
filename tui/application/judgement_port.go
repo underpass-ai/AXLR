@@ -68,6 +68,11 @@ type JudgementVerdict struct {
 	Choice        string             `json:"choice,omitempty"`
 	Probabilities map[string]float64 `json:"probabilities,omitempty"`
 	Confidence    *float64           `json:"confidence,omitempty"`
+	// Cost is the dollars the provider reported it billed for the call,
+	// nil when it reported none; it goes to the receipt, never to the
+	// model, so axlr_judge's result does not carry it. A port that fails
+	// after the provider answered may still report it.
+	Cost *float64 `json:"-"`
 }
 
 // Judge enables TypeSafe Jev in a console. Tool offers axlr_judge to the
