@@ -559,6 +559,25 @@ components:
           required: [team]
           properties:
             team: {type: string, minLength: 1, maxLength: 64, description: "The team whose memory store the execution opens: it reads every about in it and writes project:<team>.<workspace name>, project:<team> and its ws: about. No whitespace, control character, '.', ':', '/' or '\\'."}
+        local_exec:
+          type: object
+          description: "The form of the commands local_exec runs; absent when the policy says nothing of it."
+          additionalProperties: false
+          required: [require_prefix]
+          properties:
+            require_prefix:
+              type: array
+              minItems: 1
+              maxItems: 32
+              items: {$ref: '#/components/schemas/ExecutionPolicyPrefixRule'}
+              description: "Programs a command may run only right behind a prefix, at the top of the command and in every shell string it runs (bash -c, sh -c, stdin); a command AXLR cannot read to tell is refused. One rule per program."
+    ExecutionPolicyPrefixRule:
+      type: object
+      additionalProperties: false
+      required: [program, prefix]
+      properties:
+        program: {type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9_+][A-Za-z0-9._+-]*$', description: "A bare program name, matched by base name and without case: /usr/bin/cargo and cargo.exe are cargo."}
+        prefix: {type: array, minItems: 1, maxItems: 16, items: {type: string, minLength: 1, maxLength: 256}, description: "The words that must come right before the program, matched exactly once quotes are taken off: [flock, /path/to/lock] requires flock /path/to/lock cargo …. A word may not name the program."}
     ExecutionPolicyRule:
       type: object
       additionalProperties: false
