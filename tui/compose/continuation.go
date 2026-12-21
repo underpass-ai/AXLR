@@ -74,6 +74,9 @@ func Equip(c *application.ContinueTurnUseCase, e Equipment) (application.Catalog
 			scale.Memory = memory
 		}
 		c.Tokens, c.ContextCap, c.Scale = counter, e.Windows.ContextCap, scale
+		// A local model's request sends its last cut unchanged until the
+		// next one, so its server keeps its prefix cache.
+		c.Cuts = &application.LocalContextCuts{}
 		c.LocalModel = func(model root.ModelID) bool { _, local := e.Windows.Local[model]; return local }
 		c.Successor = Successors{Create: application.CreateSessionUseCase{Store: e.Store, Labels: e.Labels, About: e.About}, Labels: e.Labels, Store: e.Store, Usage: e.Usage}
 	}

@@ -33,4 +33,8 @@ type Event struct {
 	Route      domain.RouteReason
 	RouteFrom  root.ModelID
 	RouteError string
+	// Compaction is what the cut of a local model's request did
+	// (EventContextCompacted); nil when the request sends the session's
+	// last cut unchanged.
+	Compaction *domain.ContextCompaction
 }

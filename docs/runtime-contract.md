@@ -356,6 +356,7 @@ The receipt is the execution's account for an audit: every model request with it
   "tool_calls": [
     {"session_id": "6c1f…", "call_id": "read-1", "tool": "local_read", "arguments_sha256": "0b6e…", "outcome_sha256": "e3b4…", "decision": "auto_approve", "status": "completed", "started_at": "2026-10-25T09:14:04.650Z", "duration_ms": 3}
   ],
+  "compactions": 0,
   "total": {"requests": 2, "prompt_tokens": 3120, "cached_tokens": 2048, "cache_write_tokens": 0, "completion_tokens": 96, "reasoning_tokens": 0, "cost_usd": 0.0021, "cost_requests": 1, "unmetered_requests": 0},
   "complete": true
 }
@@ -373,6 +374,7 @@ The receipt is the execution's account for an audit: every model request with it
 | `skills` | The execution's pinned catalog skills: each `name`, `version`, `catalog` and `bundle_sha256`, and the `sha256` of the pins' compact JSON as `GetSession` shows them; absent without pins. Which version an `axlr_skill` call read is in its result, whose digest is the call's `outcome_sha256` |
 | `requests` | Every model request of the spanned sessions, in order. `index` counts from 1 in each session; `model` is the one asked for, the one the routing chose when the execution has one, and `provider` who served it, when the endpoint says; `route` is `ranked` (the routing ranked it first), `fallback` (the one ranked first failed and this one took the request again) or `retry` (the provider failed the request before showing anything, with an error that may pass, and the same model was asked again: up to two retries, 2 and 8 seconds after the failure, each counted by the budget; a routing with another candidate falls back instead), absent otherwise. `status` is `completed`, `failed`, `cancelled` or `interrupted` (the process died during it: tokens and cost unknown). `cost_usd` is null when the request reported none; `unmetered` marks a request whose tokens are estimates |
 | `tool_calls` | Every call of the spanned sessions, in order, as the result's `tool_calls` with `arguments_sha256` (the call's arguments as the session keeps them, compact JSON), `outcome_sha256` (its result's text; absent while pending), and `started_at` and `duration_ms` for a call that ran (absent for one refused, or one that never ended) |
+| `compactions` | How many times a local model's request was cut to fit its window, each a `context.compacted` line of `--json` (0 when none was; until 19 December 2026 a cut was in the trace only) |
 | `total` | The requests above, summed as the result's `usage` is |
 | `complete` | True when every request the sessions' ledgers counted and every call that ran is itemized; false for a session that predates receipts, a journal line a crash cut or a journal past its bound (4 MiB a session) |
 
@@ -394,6 +396,7 @@ Where the receipt is:
 | `steered` | — | A message from `--steer-file` went to the model: its `text` |
 | `tool.requested`, `tool.completed` | `tool.requested`, `tool.completed` | A call is made, and its outcome recorded. Every call has its `tool.requested` before its `tool.completed`, one refused before it runs included (until 30 November 2026 a refused first call of an answer had only `tool.completed`). On the command's lines `tool.requested` carries the call's `arguments`, compact, left out past 8 KiB, and both lines carry `plugin_tool` (`plugin/tool`) when the call reaches a plugin's tool, by its name, its opaque `mcp_…` alias or through `axlr_call_tool`; and `tool.completed` its `status` (`ok` or `failed`) and, when failed, its answer as `error`, on one line (its lines joined with ` \| `) and at most 2 KiB, a longer one keeping its beginning and its end with ` … ` between (until 12 November 2026, its first line and 240 characters) |
 | `artifact` | `artifact` | `axlr_deliver` delivered an artifact: the line's (or payload's) `artifact`, after its `tool.completed` |
+| `context.compacted` | — | A local model's request was cut to fit its window, once per cut (the requests that send the same cut again write none): its `compaction` has `request` (as the receipt's `requests[].index`), `bytes_before` and `bytes_after` (the messages as projected and as cut), `tokens_before`, `tokens_after` and `cap_tokens` (estimated), `shortened` (at most 20 `{call_id, tool}`, oldest first) and `shortened_count`, `checkpoint` (`from` and `until`, the transcript messages one checkpoint replaced) when earlier turns gave way to one, and `folded` when the oldest steps of the turn folded into one note. The request ends with a console note to the model naming the same results |
 | `session.continued` | `session.continued` | The context cap opened a successor |
 | `decision.required` | `approval.required` | A call waits |
 | `completed` | `turn.completed` | The answer ended the turn |
