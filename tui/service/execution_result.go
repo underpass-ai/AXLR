@@ -26,6 +26,9 @@ func (s *Server) executionResult(session domain.Session, failure string) *dto.Ex
 		if ledger, loadErr := s.base.LoadUsage(context.Background(), session.ID()); loadErr == nil {
 			result.AddUsage(ledger)
 		}
+		if entries, loadErr := s.base.LoadReceipt(context.Background(), session.ID()); loadErr == nil {
+			result.AddJev(entries)
+		}
 	}
 	wire := contract.ExecutionResult(result)
 	return &wire

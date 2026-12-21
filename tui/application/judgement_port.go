@@ -68,6 +68,11 @@ type JudgementVerdict struct {
 	Choice        string             `json:"choice,omitempty"`
 	Probabilities map[string]float64 `json:"probabilities,omitempty"`
 	Confidence    *float64           `json:"confidence,omitempty"`
+	// Cost is the dollars the provider reported it billed for the call,
+	// nil when it reported none; it goes to the receipt, never to the
+	// model, so axlr_judge's result does not carry it. A port that fails
+	// after the provider answered may still report it.
+	Cost *float64 `json:"-"`
 }
 
 // Judge enables TypeSafe Jev in a console. Tool offers axlr_judge to the
@@ -87,13 +92,10 @@ type Judge struct {
 // Jev answers off this machine, through OpenRouter or at TypeSafe: a
 // session whose routing
 // keeps its requests on the host is neither offered axlr_judge nor
-// checked nor settled by Jev (Session.KeepsRequestsOnHost).
+// checked (finalCheckBlocked) nor settled by Jev
+// (Session.KeepsRequestsOnHost).
 func (j *Judge) offersTool(s domain.Session) bool {
 	return j != nil && j.Port != nil && j.Tool && !s.KeepsRequestsOnHost() && j.Refused() == nil
-}
-
-func (j *Judge) checksFinal(s domain.Session) bool {
-	return j != nil && j.Port != nil && j.FinalCheck && !s.KeepsRequestsOnHost() && j.Refused() == nil
 }
 
 // Refused is the lasting refusal that stopped Jev in this console, nil

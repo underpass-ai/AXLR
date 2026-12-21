@@ -245,6 +245,7 @@ type execEvent struct {
 	PluginTool  string                    `json:"plugin_tool,omitempty"`
 	Decision    string                    `json:"decision,omitempty"`
 	Status      string                    `json:"status,omitempty"`
+	Reason      string                    `json:"reason,omitempty"`
 	Error       string                    `json:"error,omitempty"`
 	Model       string                    `json:"model,omitempty"`
 	Route       string                    `json:"route,omitempty"`
@@ -353,6 +354,11 @@ func execLoop(ctx context.Context, first execStep, start application.StartTurnUs
 				fmt.Fprintf(stderr, "axlr-tui: %s failed (%s); asking it again\n", e.RouteFrom, e.RouteError)
 			}
 			write(execEvent{Type: "model.routed", Session: string(session.ID()), Model: string(e.Model), Route: string(e.Route), From: string(e.RouteFrom), Error: e.RouteError})
+		case application.EventFinalCheck:
+			// How Jev's final check of the answer ended, a skip with its
+			// reason: one never runs unseen (issue #315).
+			check := e.FinalCheck
+			write(execEvent{Type: "jev.final_check", Session: string(session.ID()), Status: string(check.Status), Reason: check.Reason, Error: check.Error})
 		case application.EventContextCompacted:
 			// A local model's request was cut to fit its window: what it
 			// shortened, once per cut, not on the requests that send the
@@ -453,6 +459,7 @@ func execLoop(ctx context.Context, first execStep, start application.StartTurnUs
 				entry.Ledger = ledger
 			}
 			entry.Entries, _ = usage.LoadReceipt(context.WithoutCancel(ctx), each.ID())
+			result.AddJev(entry.Entries)
 		}
 		read = append(read, entry)
 	}

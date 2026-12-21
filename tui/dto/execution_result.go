@@ -17,6 +17,8 @@ type ExecutionResult struct {
 	Error    string          `json:"error,omitempty"`
 	Calls    []ExecutionCall `json:"tool_calls"`
 	Usage    ExecutionUsage  `json:"usage"`
+	// Jev counts the execution's calls to Jev; absent when it made none.
+	Jev *ExecutionJev `json:"jev,omitempty"`
 	// Correlation repeats the execution's ids; absent without any.
 	Correlation *ExecutionCorrelation `json:"correlation,omitempty"`
 	// Warnings say what the run could not do as configured, such as Jev

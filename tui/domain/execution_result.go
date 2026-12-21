@@ -35,6 +35,9 @@ type ExecutionResult struct {
 	// Warnings say what the run could not do as configured (Jev refused
 	// by TypeSafe, issue #298).
 	Warnings []string
+	// Jev is what the execution's calls to Jev came to, beside the model's
+	// Usage; the caller adds each session's journal with AddJev.
+	Jev JevUsage
 }
 
 // NewExecutionResult reads how an execution ended from the session the loop
@@ -92,6 +95,10 @@ func NewExecutionResult(s Session, err error) ExecutionResult {
 
 // AddUsage sums one session's ledger into the result's usage.
 func (r *ExecutionResult) AddUsage(ledger UsageLedger) { r.Usage.Add(ledger) }
+
+// AddJev counts the Jev calls of one session's receipt journal into the
+// result.
+func (r *ExecutionResult) AddJev(entries []ReceiptEntry) { r.Jev.Add(entries) }
 
 // Spanned records that the execution went through session id before the
 // one it ended in: a successor opened at the context cap. The last entry

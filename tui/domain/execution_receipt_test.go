@@ -92,3 +92,42 @@ func TestExecutionReceiptNamesWhatTheExecutionRanUnder(t *testing.T) {
 		t.Fatalf("%+v", receipt)
 	}
 }
+
+// Issue #318: the receipt and the result count Jev's calls of every
+// session the execution spanned, the failed ones, and the cost of those
+// whose provider reported one; Jev's calls are no model requests.
+func TestTheReceiptAndTheResultCountJevsCalls(t *testing.T) {
+	first, second := session(t), session(t)
+	at := time.Now().UTC()
+	entries := [][]ReceiptEntry{
+		{
+			{Kind: ReceiptRequestStarted, At: at, Model: "test/model"},
+			{Kind: ReceiptRequestEnded, At: at, Status: ReceiptRequestCompleted, Usage: UsageSample{Cost: 0.002, CostKnown: true}},
+			{Kind: ReceiptJudgementEnded, At: at, Status: ReceiptRequestCompleted, Usage: UsageSample{Cost: 0.125, CostKnown: true}},
+			{Kind: ReceiptJudgementEnded, At: at, Status: ReceiptRequestFailed},
+		},
+		{
+			{Kind: ReceiptJudgementEnded, At: at, Status: ReceiptRequestCompleted, Usage: UsageSample{Cost: 0.25, CostKnown: true}},
+			{Kind: ReceiptJudgementEnded, At: at, Status: ReceiptRequestCancelled},
+			{Kind: ReceiptJudgementEnded, At: at, Status: ReceiptRequestCompleted},
+		},
+	}
+	result := NewExecutionResult(second, nil)
+	for _, each := range entries {
+		result.AddJev(each)
+	}
+	receipt := NewExecutionReceipt(result, []ReceiptSession{{Session: first, Entries: entries[0], Ledger: UsageLedger{Requests: 1}}, {Session: second, Entries: entries[1]}})
+	want := JevUsage{Calls: 5, Failed: 2, CostUSD: 0.375, CostCalls: 2}
+	if receipt.Jev != want || result.Jev != want {
+		t.Fatalf("receipt %+v result %+v, want %+v", receipt.Jev, result.Jev, want)
+	}
+	if receipt.Total.Requests != 1 || receipt.Total.CostUSD != 0.002 || !receipt.Complete {
+		t.Fatalf("Jev's calls changed the model's total: %+v complete %v", receipt.Total, receipt.Complete)
+	}
+	if err := (ReceiptEntry{Kind: ReceiptJudgementEnded, At: at}).Validate(); err == nil {
+		t.Fatal("a Jev call without how it ended was accepted")
+	}
+	if err := (ReceiptEntry{Kind: ReceiptJudgementEnded, At: at, Status: ReceiptRequestFailed}).Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
