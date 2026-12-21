@@ -58,6 +58,9 @@ func (m AppModel) statusView() string {
 	status.Executing = m.toolExecuting
 	status.ToolName = m.toolName
 	status.PreparingTool, status.PreparingBytes = m.toolCallName, m.toolCallBytes
+	if !m.toolCallStarted.IsZero() {
+		status.PreparingElapsed = time.Since(m.toolCallStarted)
+	}
 	status.ReasoningBytes = m.reasoningBytes
 	if m.providerWaiting || m.toolExecuting {
 		if m.UIPreferences.ReduceMotion {

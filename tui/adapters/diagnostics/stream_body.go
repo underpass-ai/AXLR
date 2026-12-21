@@ -338,8 +338,10 @@ func (b *streamBody) flushReasoning() {
 }
 
 // observeToolName starts counting a new call's arguments when a name arrives.
+// A name arrives once per call, so a repeated name — even of the same tool —
+// is a new call and its count starts again.
 func (b *streamBody) observeToolName(name string) {
-	if name != "" && name != b.toolName {
+	if name != "" {
 		b.toolName, b.toolBytes = name, 0
 	}
 }

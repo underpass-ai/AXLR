@@ -482,6 +482,7 @@ components:
         correlation: {$ref: '#/components/schemas/ExecutionCorrelation'}
         requests: {type: array, items: {$ref: '#/components/schemas/ReceiptRequest'}}
         tool_calls: {type: array, items: {$ref: '#/components/schemas/ReceiptCall'}}
+        compactions: {type: integer, minimum: 0, description: How many times a local model's request was cut to fit its window.}
         total: {$ref: '#/components/schemas/ExecutionUsage'}
         complete: {type: boolean, description: Every request the ledgers counted and every call that ran is itemized.}
     ReceiptRequest:

@@ -73,6 +73,9 @@ type AppModel struct {
 	// toolCallName and toolCallBytes describe the tool call being streamed.
 	toolCallName  string
 	toolCallBytes int
+	// toolCallStarted is when the current call's first progress arrived,
+	// for the elapsed time the footer shows while it streams.
+	toolCallStarted time.Time
 	// reasoningBytes is how much the model has reasoned in the request
 	// that streams, for the footer's "Model is reasoning · 3.1 KB".
 	reasoningBytes int
@@ -561,6 +564,7 @@ func (m AppModel) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cancel()
 			}
 			m.toolExecuting = false
+			m.toolCallName, m.toolCallBytes, m.toolCallStarted = "", 0, time.Time{}
 			m.Status.Phase = domain.ProviderWaiting
 			m.providerWaiting = true
 			m.providerWaitStarted = time.Now()
@@ -583,7 +587,7 @@ func (m AppModel) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.draftOperationID = m.operationID
 			m.refreshTranscript()
 		}
-		if v.Kind == application.EventProviderActivity && m.Busy && m.streamPending {
+		if v.Kind == application.EventProviderActivity && m.Busy && (m.streamPending || v.ProviderPhase == domain.ProviderToolCall) {
 			m.Status.Phase = v.ProviderPhase
 			m.providerWaiting = v.ProviderPhase != domain.ProviderContent
 		}
@@ -601,12 +605,19 @@ func (m AppModel) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.refreshTranscript()
 			}
 		}
-		if v.Kind == application.EventToolCallProgress && m.Busy && m.streamPending {
-			m.toolCallName = singleLine(v.ToolCallName)
+		if v.Kind == application.EventToolCallProgress && m.Busy {
+			if v.ToolCallBytes < m.toolCallBytes || (v.ToolCallName != "" && v.ToolCallName != m.toolCallName) {
+				// A new call, including a second call to the same tool:
+				// its clock starts with its first fragment.
+				m.toolCallStarted = time.Now()
+			}
+			if v.ToolCallName != "" {
+				m.toolCallName = singleLine(v.ToolCallName)
+			}
 			m.toolCallBytes = v.ToolCallBytes
 		}
 		if v.Kind == application.EventTextDelta || v.Kind == application.EventToolExecutionStarted {
-			m.toolCallName, m.toolCallBytes = "", 0
+			m.toolCallName, m.toolCallBytes, m.toolCallStarted = "", 0, time.Time{}
 		}
 		if v.Kind == application.EventState {
 			m.Status.State = v.State
@@ -698,6 +709,7 @@ func (m AppModel) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spinnerScheduled = false
 		m.toolExecuting = false
 		m.memoryActive = false
+		m.toolCallName, m.toolCallBytes, m.toolCallStarted = "", 0, time.Time{}
 		if v.Session.Export().ID != "" {
 			if m.deps.Session == nil {
 				m.deps.Session = new(domain.Session)
