@@ -109,6 +109,9 @@ func (m AppModel) footerStatus(detail int) string {
 	status := m.Status
 	status.Waiting, status.Executing, status.ToolName = m.providerWaiting, m.toolExecuting, m.toolName
 	status.PreparingTool, status.PreparingBytes = m.toolCallName, m.toolCallBytes
+	if !m.toolCallStarted.IsZero() {
+		status.PreparingElapsed = time.Since(m.toolCallStarted)
+	}
 	status.ReasoningBytes = m.reasoningBytes
 	parts := []string{}
 	if notice := m.visibleNotice(); notice != "" {
@@ -205,9 +208,12 @@ func (m AppModel) activityLabel(status StatusBar) string {
 				label = m.Theme.Tf("status.reasoningProgress", formatBytes(status.ReasoningBytes))
 			}
 		case domain.ProviderToolCall:
-			label = m.Theme.T("status.preparingTools")
 			if status.PreparingTool != "" {
-				label = m.Theme.Tf("status.preparingTool", status.PreparingTool, formatBytes(status.PreparingBytes))
+				label = m.Theme.Tf("status.preparingToolElapsed", status.PreparingTool, formatBytes(status.PreparingBytes), formatElapsedMMSS(status.PreparingElapsed))
+			} else if status.PreparingElapsed > 0 || status.PreparingBytes > 0 {
+				label = m.Theme.Tf("status.preparingToolsElapsed", formatBytes(status.PreparingBytes), formatElapsedMMSS(status.PreparingElapsed))
+			} else {
+				label = m.Theme.T("status.preparingTools")
 			}
 		}
 		return indicator + " " + label + " · " + fmt.Sprintf("%ds", int(time.Since(m.providerWaitStarted).Seconds()))
@@ -220,6 +226,17 @@ func (m AppModel) activityLabel(status StatusBar) string {
 		return m.Theme.Icon("waiting") + " " + m.Theme.T("status.working")
 	}
 	return ""
+}
+
+// formatElapsedMMSS renders a streaming call's age as mm:ss, hours as h:mm:ss.
+func formatElapsedMMSS(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
+	if d >= time.Hour {
+		return fmt.Sprintf("%dh:%02dm:%02ds", int(d.Hours()), int(d.Minutes())%60, int(d.Seconds())%60)
+	}
+	return fmt.Sprintf("%02d:%02d", int(d.Minutes()), int(d.Seconds())%60)
 }
 
 // formatTokens shortens a token count: 980, 12.4k, 1.2M.

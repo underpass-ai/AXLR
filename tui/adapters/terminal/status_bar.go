@@ -2,6 +2,8 @@ package terminal
 
 import (
 	"fmt"
+	"time"
+
 	"github.com/charmbracelet/x/ansi"
 	"github.com/underpass-ai/AXLR/tui/domain"
 )
@@ -21,6 +23,8 @@ type StatusBar struct {
 	// the argument bytes received so far.
 	PreparingTool  string
 	PreparingBytes int
+	// PreparingElapsed is how long the current call has been streaming.
+	PreparingElapsed time.Duration
 	// ReasoningBytes is how much the model has reasoned so far.
 	ReasoningBytes int
 	Autonomous     bool
@@ -56,9 +60,12 @@ func (s StatusBar) View(w int) string {
 				label = Translatef(s.Locale, "status.reasoningProgress", formatBytes(s.ReasoningBytes))
 			}
 		case domain.ProviderToolCall:
-			label = Translate(s.Locale, "status.preparingTools")
 			if s.PreparingTool != "" {
-				label = Translatef(s.Locale, "status.preparingTool", s.PreparingTool, formatBytes(s.PreparingBytes))
+				label = Translatef(s.Locale, "status.preparingToolElapsed", s.PreparingTool, formatBytes(s.PreparingBytes), formatElapsedMMSS(s.PreparingElapsed))
+			} else if s.PreparingElapsed > 0 || s.PreparingBytes > 0 {
+				label = Translatef(s.Locale, "status.preparingToolsElapsed", formatBytes(s.PreparingBytes), formatElapsedMMSS(s.PreparingElapsed))
+			} else {
+				label = Translate(s.Locale, "status.preparingTools")
 			}
 		}
 		text += fmt.Sprintf(" | %s%s · %ds", indicator, label, s.WaitSeconds)

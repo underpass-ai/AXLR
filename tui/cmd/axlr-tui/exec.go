@@ -251,6 +251,7 @@ type execEvent struct {
 	Route       string                    `json:"route,omitempty"`
 	From        string                    `json:"from,omitempty"`
 	Artifact    *dto.ExecutionArtifact    `json:"artifact,omitempty"`
+	Compaction  *dto.ContextCompaction    `json:"compaction,omitempty"`
 	Receipt     *dto.ExecutionReceipt     `json:"receipt,omitempty"`
 	Result      *dto.ExecutionResult      `json:"result,omitempty"`
 	Correlation *dto.ExecutionCorrelation `json:"correlation,omitempty"`
@@ -358,6 +359,14 @@ func execLoop(ctx context.Context, first execStep, start application.StartTurnUs
 			// reason: one never runs unseen (issue #315).
 			check := e.FinalCheck
 			write(execEvent{Type: "jev.final_check", Session: string(session.ID()), Status: string(check.Status), Reason: check.Reason, Error: check.Error})
+		case application.EventContextCompacted:
+			// A local model's request was cut to fit its window: what it
+			// shortened, once per cut, not on the requests that send the
+			// cut again (issue #311).
+			if e.Compaction != nil {
+				wire := contract.ContextCompaction(*e.Compaction)
+				write(execEvent{Type: "context.compacted", Session: string(session.ID()), Compaction: &wire})
+			}
 		case application.EventReasoningProgress:
 			if e.ReasoningText != "" {
 				write(execEvent{Type: "reasoning", Text: e.ReasoningText})

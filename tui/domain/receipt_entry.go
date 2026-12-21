@@ -54,6 +54,7 @@ func (e ReceiptEntry) Validate() error {
 		default:
 			return errors.New("an ended request or Jev call needs how it ended")
 		}
+	case ReceiptContextCompacted:
 	default:
 		if e.Call == "" {
 			return errors.New("a call entry needs its call")

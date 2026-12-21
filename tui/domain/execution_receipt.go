@@ -34,6 +34,9 @@ type ExecutionReceipt struct {
 	Correlation *ExecutionCorrelation
 	Requests    []ReceiptRequest
 	Calls       []ReceiptCall
+	// Compactions counts the cuts of a local model's requests to fit its
+	// window, each journaled before the request it cut (issue #311).
+	Compactions int
 	// Total sums the requests listed, as the result's usage sums ledgers.
 	Total ExecutionUsage
 	// Jev counts the execution's calls to Jev, which are no model
@@ -63,6 +66,9 @@ func NewExecutionReceipt(result ExecutionResult, sessions []ReceiptSession) Exec
 		}
 		for _, entry := range read.Entries {
 			receipt.span(entry.At)
+			if entry.Kind == ReceiptContextCompacted {
+				receipt.Compactions++
+			}
 		}
 	}
 	for _, request := range receipt.Requests {

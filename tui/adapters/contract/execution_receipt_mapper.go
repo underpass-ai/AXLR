@@ -14,18 +14,19 @@ import (
 // compact JSON as the contract writes them.
 func ExecutionReceipt(receipt domain.ExecutionReceipt) dto.ExecutionReceipt {
 	out := dto.ExecutionReceipt{
-		Schema:    dto.ExecutionReceiptSchema,
-		Status:    string(receipt.Status),
-		Error:     receipt.Error,
-		Session:   string(receipt.Session),
-		Sessions:  make([]string, 0, len(receipt.Sessions)),
-		StartedAt: receipt.StartedAt.UTC(),
-		EndedAt:   receipt.EndedAt.UTC(),
-		Requests:  make([]dto.ReceiptRequest, 0, len(receipt.Requests)),
-		Calls:     make([]dto.ReceiptCall, 0, len(receipt.Calls)),
-		Total:     executionUsage(receipt.Total),
-		Jev:       executionJev(receipt.Jev),
-		Complete:  receipt.Complete,
+		Schema:      dto.ExecutionReceiptSchema,
+		Status:      string(receipt.Status),
+		Error:       receipt.Error,
+		Session:     string(receipt.Session),
+		Sessions:    make([]string, 0, len(receipt.Sessions)),
+		StartedAt:   receipt.StartedAt.UTC(),
+		EndedAt:     receipt.EndedAt.UTC(),
+		Requests:    make([]dto.ReceiptRequest, 0, len(receipt.Requests)),
+		Calls:       make([]dto.ReceiptCall, 0, len(receipt.Calls)),
+		Compactions: receipt.Compactions,
+		Total:       executionUsage(receipt.Total),
+		Jev:         executionJev(receipt.Jev),
+		Complete:    receipt.Complete,
 	}
 	for _, id := range receipt.Sessions {
 		out.Sessions = append(out.Sessions, string(id))

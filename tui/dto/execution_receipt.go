@@ -25,7 +25,10 @@ type ExecutionReceipt struct {
 	Correlation *ExecutionCorrelation `json:"correlation,omitempty"`
 	Requests    []ReceiptRequest      `json:"requests"`
 	Calls       []ReceiptCall         `json:"tool_calls"`
-	Total       ExecutionUsage        `json:"total"`
-	Jev         *ExecutionJev         `json:"jev,omitempty"`
-	Complete    bool                  `json:"complete"`
+	// Compactions counts the cuts of a local model's requests to fit
+	// its window.
+	Compactions int            `json:"compactions"`
+	Total       ExecutionUsage `json:"total"`
+	Jev         *ExecutionJev  `json:"jev,omitempty"`
+	Complete    bool           `json:"complete"`
 }
