@@ -65,8 +65,10 @@ func (c Checks) Run(ctx context.Context, command domain.CheckCommand) (applicati
 	if err := json.Unmarshal([]byte(outcome.Content), &envelope); err != nil {
 		return application.CheckResult{}, fmt.Errorf("unreadable check result")
 	}
-	if envelope.Output == nil {
+	if envelope.Output == nil || envelope.Status != "completed" {
 		// The program did not run (not found, timed out, refused): a failed check.
+		// A command stopped at its timeout brings its output (#316) but
+		// never exited: a red step must not take it for a failing test.
 		message := envelope.Status
 		if envelope.Error != nil {
 			message = envelope.Error.Message

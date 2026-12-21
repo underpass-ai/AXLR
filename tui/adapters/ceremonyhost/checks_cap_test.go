@@ -94,3 +94,22 @@ func TestForgeRefusesOutputTheRuntimeCutAndAsksForTheWholeLimit(t *testing.T) {
 		t.Fatalf("a cap above the runtime's limit must be clamped to it: asked=%d err=%v", asked, err)
 	}
 }
+
+// A check the runtime stopped at its timeout comes back with its output
+// since #316; it still did not run to an exit, so a red step never takes a
+// timeout for a failing test.
+func TestACheckStoppedAtItsTimeoutDidNotRun(t *testing.T) {
+	result, err := (Checks{Tools: stoppedPort{}}).Run(context.Background(), domain.CheckCommand{Program: "go", Args: []string{"test", "./..."}})
+	if err != nil || result.Ran || result.ExitCode != -1 || !strings.Contains(result.Output, "timed out after 300000 ms") {
+		t.Fatalf("%+v %v", result, err)
+	}
+}
+
+// stoppedPort answers like the runtime for a command it stopped at its
+// timeout and saw gone.
+type stoppedPort struct{}
+
+func (stoppedPort) Execute(context.Context, domain.ToolIdentity, root.JSONValue) (domain.ToolOutcome, error) {
+	encoded := `{"status":"timed_out","output":{"exit_code":-1,"stdout":"ok pkg/a\n","stderr":"","timed_out":true},"error":{"code":"timeout","message":"process timed out after 300000 ms and was stopped"}}`
+	return domain.ToolOutcome{Content: root.Text(encoded), IsError: true}, nil
+}

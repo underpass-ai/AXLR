@@ -179,6 +179,10 @@ func TestClassifyOutcomeReadsEveryResultShape(t *testing.T) {
 	if code == nil || *code != 2 || tail != "boom: [redacted]" {
 		t.Fatalf("%v %q", code, tail)
 	}
+	// A command stopped at its timeout (#316) has no exit of its own to record.
+	if code, tail := execResult(`{"status":"timed_out","output":{"exit_code":-1,"stdout":"compiling","stderr":"","timed_out":true},"error":{"code":"timeout","message":"x"}}`); code != nil || tail != "" {
+		t.Fatalf("stopped: %v %q", code, tail)
+	}
 }
 
 // LastRecord holds valid JSON within the domain's bound: cutting the JSON

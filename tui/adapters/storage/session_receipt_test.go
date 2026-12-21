@@ -28,6 +28,7 @@ func TestSessionReceiptIsJournaledBesideTheSnapshot(t *testing.T) {
 		{Kind: domain.ReceiptRequestEnded, At: at.Add(time.Second), Status: domain.ReceiptRequestCompleted, Usage: domain.UsageSample{Provider: "Anthropic", PromptTokens: 3120, CachedTokens: 2048, CacheWriteTokens: 5, CompletionTokens: 96, ReasoningTokens: 40, Cost: 0.0021, CostKnown: true, FirstByte: 300 * time.Millisecond, Total: time.Second}},
 		{Kind: domain.ReceiptCallStarted, At: at.Add(2 * time.Second), Call: "read-1"},
 		{Kind: domain.ReceiptCallEnded, At: at.Add(3 * time.Second), Call: "read-1"},
+		{Kind: domain.ReceiptContextCompacted, At: at.Add(3500 * time.Millisecond)},
 		{Kind: domain.ReceiptRequestEnded, At: at.Add(4 * time.Second), Status: domain.ReceiptRequestCancelled, Usage: domain.UsageSample{PromptTokens: 10, Unmetered: true}},
 	}
 	for _, entry := range want {

@@ -448,9 +448,12 @@ func execResult(result string) (*int, string) {
 			ExitCode *int   `json:"exit_code"`
 			Stdout   string `json:"stdout"`
 			Stderr   string `json:"stderr"`
+			TimedOut bool   `json:"timed_out"`
 		} `json:"output"`
 	}
-	if json.Unmarshal([]byte(result), &envelope) != nil || envelope.Output.ExitCode == nil {
+	// A command stopped at its timeout (#316) carries the -1 of a killed
+	// process, not an exit of its own: the record names no exit for it.
+	if json.Unmarshal([]byte(result), &envelope) != nil || envelope.Output.ExitCode == nil || envelope.Output.TimedOut {
 		return nil, ""
 	}
 	text := strings.TrimSpace(envelope.Output.Stdout)

@@ -81,7 +81,7 @@ func RunTool() domain.AvailableTool {
 	schema, _ := root.NewJSONObject([]byte(`{"type":"object","properties":{"name":{"type":"string","minLength":1},"arguments":{"type":"object"},"why":{"type":"string","minLength":1,"maxLength":240,"description":"` + whyDescription + `"}},"required":["name","arguments","why"],"additionalProperties":false}`))
 	return domain.AvailableTool{Identity: identity, Definition: root.ToolDefinition{
 		Name:        HostRunToolName,
-		Description: "Run a tool forged with axlr_forge_tool in this workspace by its exact name, with arguments that match its input_schema (axlr_tools with name returns it) and a one-sentence why. The result is its exit code, stdout and stderr. The tool runs under the timeout it declared at forge time (timeout_ms, at most 300000 ms) or the 30 s default. A tool whose files changed since it was forged is refused until it is forged again. Approved like local_exec.",
+		Description: "Run a tool forged with axlr_forge_tool in this workspace by its exact name, with arguments that match its input_schema (axlr_tools with name returns it) and a one-sentence why. The result is its exit code, stdout and stderr. The tool runs under the timeout it declared at forge time (timeout_ms, at most 300000 ms) or the 30 s default; a run still going then is stopped and fails with its output so far, and to give it longer, forge it again with a larger timeout_ms. A tool whose files changed since it was forged is refused until it is forged again. Approved like local_exec.",
 		Parameters:  schema,
 	}}
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/underpass-ai/AXLR/tui/application"
 	"github.com/underpass-ai/AXLR/tui/domain"
 	"os"
+	osexec "os/exec"
 	"path/filepath"
 	goruntime "runtime"
 	"slices"
@@ -344,4 +345,81 @@ func (c *executionClasses) Record(event application.DiagnosticEvent) error {
 		c.classes = append(c.classes, event.ErrorClass)
 	}
 	return nil
+}
+
+// On 19 December 2026 (#316) cargo test ran past local_exec's default 30 s
+// and the headless turn stopped with "tool effect is uncertain; turn
+// paused". A command the runtime stopped at its timeout and saw gone is a
+// failed call the model reads and retries with a larger timeout_ms; the
+// turn goes on, in the console as under --exec, since both resolve calls
+// here. A timeout without that proof still pauses.
+func TestAnExecStoppedAtItsTimeoutFailsWithoutPausingTheTurn(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("POSIX shell scenario")
+	}
+	executor, err := runtime.New(runtime.Config{Root: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer executor.Close()
+	var logged []string
+	runner := ToolRunner{Executor: executor, LogFailure: func(line string) { logged = append(logged, line) }}
+	exec, _ := domain.NewLocalToolIdentity("exec")
+	out, err := runner.Execute(context.Background(), exec, jsonValue(t, `{"program":"/bin/sh","args":["-c","echo compiling; sleep 30"],"timeout_ms":200}`))
+	if err != nil || !out.IsError || out.Uncertain || !strings.Contains(string(out.Content), "compiling") || !strings.Contains(string(out.Content), "larger timeout_ms") || strings.Contains(string(out.Content), "axlr_logs") {
+		t.Fatalf("stopped: %+v %v", out, err)
+	}
+	if len(logged) != 1 {
+		t.Fatalf("logged %q", logged)
+	}
+
+	snapshot, err := (ToolCatalog{}).Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := domain.NewSession("0123456789abcdef0123456789abcdef", domain.Workspace(t.TempDir()), "model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = session.BeginTurn("run the tests", snapshot); err != nil {
+		t.Fatal(err)
+	}
+	call := root.ToolCall{ID: "slow", Name: "local_exec", Arguments: jsonValue(t, `{"program":"/bin/sh","args":["-c","echo compiling; sleep 30"],"timeout_ms":200}`)}
+	if err = session.CompleteAssistant(root.CompletionResult{Message: root.Message{Role: root.RoleAssistant, ToolCalls: []root.ToolCall{call}}}); err != nil {
+		t.Fatal(err)
+	}
+	store, err := storage.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	model := &countingStream{}
+	resolver := application.ResolveToolUseCase{Validation: NewToolArgumentValidator(), Tools: ToolRunner{Executor: executor}, Store: store, Continue: application.ContinueTurnUseCase{Models: model}}
+	runErr := resolver.Execute(context.Background(), &session, call.ID, domain.DecisionApprove, nil)
+	outcome := session.Export().Activity[0].Outcome
+	if runErr != nil || model.calls != 1 || outcome == nil || outcome.Uncertain || !outcome.IsError {
+		t.Fatalf("turn: err=%v model calls=%d status=%s outcome=%+v", runErr, model.calls, session.Status(), outcome)
+	}
+}
+
+// A child that left the process group still holding the output may be
+// running: that timeout keeps its unknown effect.
+func TestAnExecTimeoutWithoutProofOfTheStopStaysUncertain(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("POSIX process groups")
+	}
+	setsid, err := osexec.LookPath("setsid")
+	if err != nil {
+		t.Skip("setsid is not installed")
+	}
+	executor, err := runtime.New(runtime.Config{Root: t.TempDir(), Env: []string{"PATH=" + filepath.Dir(setsid) + ":/usr/bin:/bin"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer executor.Close()
+	exec, _ := domain.NewLocalToolIdentity("exec")
+	out, err := (ToolRunner{Executor: executor}).Execute(context.Background(), exec, jsonValue(t, `{"program":"/bin/sh","args":["-c","setsid sleep 4 & sleep 30"],"timeout_ms":200}`))
+	if err != nil || !out.IsError || !out.Uncertain {
+		t.Fatalf("escaped child: %+v %v", out, err)
+	}
 }

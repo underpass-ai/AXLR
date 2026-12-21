@@ -77,7 +77,7 @@ func (s *Sandbox) launch(root, cwd, program string, args []string) (launch, erro
 		wrapped = append(wrapped, "--ro-bind", s.Egress.Relay, sandboxRelay, "--bind", proxy.socket(), sandboxSocket)
 		program, args = sandboxRelay, append([]string{EgressRelayCommand, egressRelayAddress, sandboxSocket, "--", program}, args...)
 		l.env = egressProxyVariables()
-		l.finish = func(bool) string { return proxy.close() }
+		l.finish = func(bool) (string, bool) { return proxy.close(), true }
 	}
 	wrapped = append(wrapped, "--chdir", cwd, "--", program)
 	l.args = append(wrapped, args...)

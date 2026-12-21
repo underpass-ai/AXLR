@@ -83,7 +83,15 @@ func (r ToolRunner) Execute(ctx context.Context, id domain.ToolIdentity, args ro
 	} else if response.Error != nil && response.Error.Code == "internal_error" {
 		responseClass = application.DiagnosticErrorTool
 	}
-	out = domain.ToolOutcome{IsError: response.Status != "completed", Uncertain: response.Status == "timed_out" || response.Status == "cancelled"}
+	// A command the runtime stopped at its timeout and saw gone ended as
+	// definitely as one that exited non-zero: the model reads its output
+	// and can run it again with a larger timeout_ms. On 19 December 2026
+	// (#316) cargo test cut at the default 30 s paused a headless turn as
+	// uncertain. The console, --exec and the service all classify here, so
+	// none of them pauses on it; any other timeout keeps its unknown effect.
+	process, ran := response.Output.(dto.ExecOutput)
+	stopped := id.Kind == domain.ToolKindLocal && id.LocalOperation == "exec" && response.Status == "timed_out" && ran && process.TimedOut
+	out = domain.ToolOutcome{IsError: response.Status != "completed", Uncertain: (response.Status == "timed_out" && !stopped) || response.Status == "cancelled"}
 	out.Change = completedChange(change, response)
 	// The root DTO maps unclassified plugin transport/protocol errors to
 	// failed/internal_error, including a lost reply after an effect. It carries
@@ -98,14 +106,17 @@ func (r ToolRunner) Execute(ctx context.Context, id domain.ToolIdentity, args ro
 			target = "plugin " + id.Plugin.PluginID.String() + " tool " + id.Plugin.ToolName.String()
 		}
 		r.LogFailure(target + " " + response.Status + ": " + response.Error.Code + ": " + response.Error.Message)
-		failure := *response.Error
-		failure.Message += logHint
-		response.Error = &failure
+		// A stopped command's message already says what to do next.
+		if !stopped {
+			failure := *response.Error
+			failure.Message += logHint
+			response.Error = &failure
+		}
 	}
 	if plugin, ok := response.Output.(dto.PluginCallOutput); ok {
 		out.IsError = out.IsError || plugin.IsError
 	}
-	if process, ok := response.Output.(dto.ExecOutput); ok {
+	if ran {
 		out.IsError = out.IsError || process.ExitCode != 0
 	}
 	content, err := json.Marshal(response)

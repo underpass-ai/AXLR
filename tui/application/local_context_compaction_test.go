@@ -47,6 +47,7 @@ func TestLocalContextCompactsAndContinuesInSameSession(t *testing.T) {
 				ContextCap: func(root.ModelID) int { return cap },
 				Models: streamFunc(func(_ context.Context, req root.CompletionRequest, _ func(root.Text) error) (root.CompletionResult, error) {
 					attempts++
+					req.Messages = withoutNote(req.Messages)
 					tokens := RequestTokens(counter, req.Messages[0], req.Tools, req.Messages[1:])
 					if retry && attempts == 1 {
 						if req.Messages[2].Content != earlierReply {
@@ -150,6 +151,7 @@ func TestLocalContextCompactsCompletedResultsInActiveTurn(t *testing.T) {
 		Windows:    windowsFunc(func(root.ModelID) domain.ContextWindow { return 16384 }),
 		Models: streamFunc(func(_ context.Context, req root.CompletionRequest, _ func(root.Text) error) (root.CompletionResult, error) {
 			attempts++
+			req.Messages = withoutNote(req.Messages)
 			if len(req.Messages) != resultCount+3 || req.Messages[1].Content != prompt {
 				t.Fatal("compaction removed messages from the active turn")
 			}
