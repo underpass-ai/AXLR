@@ -2,6 +2,7 @@ package axlr
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -132,5 +133,51 @@ func TestLocalExecSaysArgsExcludeTheProgram(t *testing.T) {
 	}
 	if args := schema.Properties["args"].Description; !strings.Contains(args, "without the program itself") || !strings.Contains(args, `["hola"]`) {
 		t.Fatalf("args description %q", args)
+	}
+}
+
+// On 19 December 2026 (#314) a recursive local_list stopped at the default
+// depth 3 and the model took the listing for the whole tree. The model
+// must learn the default and what to do when depth_limited comes back.
+func TestLocalListSaysWhatADepthLimitedListingMeans(t *testing.T) {
+	list := localDefinition(t, "local_list")
+	for _, want := range []string{"default 3, at most 8", "depth_limited", "dirs_not_entered", "larger max_depth"} {
+		if !strings.Contains(string(list.Description), want) {
+			t.Errorf("description lacks %q: %s", want, list.Description)
+		}
+	}
+	var schema struct {
+		Properties map[string]struct {
+			Description string `json:"description"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(list.Parameters.Bytes(), &schema); err != nil {
+		t.Fatal(err)
+	}
+	if got := schema.Properties["max_depth"].Description; !strings.Contains(got, "default 3") {
+		t.Fatalf("max_depth description %q", got)
+	}
+}
+
+// On 19 December 2026 (#316) a model ran cargo test without timeout_ms and
+// was cut at 30 s. The default and the maximum stood only at the end of a
+// long description, which axlr_tools summaries cut at 160 runes; the
+// timeout_ms property now states both where the argument is chosen.
+func TestLocalExecStatesTheDefaultTimeoutWhereTimeoutMSIsChosen(t *testing.T) {
+	exec := localDefinition(t, "local_exec")
+	var schema struct {
+		Properties map[string]struct {
+			Description string `json:"description"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(exec.Parameters.Bytes(), &schema); err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("default %d, at most %d", axlrruntime.DefaultTimeout.Milliseconds(), axlrruntime.HardTimeout.Milliseconds())
+	if got := schema.Properties["timeout_ms"].Description; !strings.Contains(got, want) {
+		t.Fatalf("timeout_ms description %q lacks %q", got, want)
+	}
+	if !strings.Contains(string(exec.Description), want) || strings.Index(string(exec.Description), want) > 160 {
+		t.Fatalf("description should state %q in its first 160 bytes: %s", want, exec.Description)
 	}
 }

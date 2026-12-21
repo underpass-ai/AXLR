@@ -158,7 +158,10 @@ func (a *FileAdapter) Search(ctx context.Context, c domain.SearchCommand) (domai
 // List reports the entries under c.Scope in name order, depth first, down
 // to c.Depth levels. A symlink is listed as one and never followed; .git is
 // listed but not entered, and .axlr and .kernel are left out. A scope that
-// is not a directory lists itself.
+// is not a directory lists itself. A recursive walk records each directory
+// it reaches at c.Depth that holds entries, from the page at c.Offset on,
+// since an unentered directory is what a model must not mistake for the
+// whole tree.
 func (a *FileAdapter) List(ctx context.Context, c domain.ListCommand) (domain.ListResult, error) {
 	result := domain.ListResult{Entries: []domain.ListEntry{}, Offset: c.Offset}
 	info, err := a.root.Lstat(string(c.Scope))
@@ -172,7 +175,7 @@ func (a *FileAdapter) List(ctx context.Context, c domain.ListCommand) (domain.Li
 		return result, nil
 	}
 	seen, visits := 0, 0
-	err = a.walk(string(c.Scope), 1, c.Depth, func(rel string, info fs.FileInfo, _ int) (bool, error) {
+	err = a.walk(string(c.Scope), 1, c.Depth, func(rel string, info fs.FileInfo, depth int) (bool, error) {
 		if err := ctx.Err(); err != nil {
 			return false, cancelled()
 		}
@@ -183,6 +186,9 @@ func (a *FileAdapter) List(ctx context.Context, c domain.ListCommand) (domain.Li
 		if visits > c.MaxVisits {
 			result.LimitReached = true
 			return false, errWalkStop
+		}
+		if c.Recursive && depth == c.Depth && seen >= c.Offset && info.IsDir() && !unwalked(info.Name()) && a.holdsEntries(rel) {
+			result.Unentered = append(result.Unentered, domain.UnenteredDir{Path: rel, Before: seen})
 		}
 		if c.Glob.Matches(rel) {
 			seen++
@@ -200,6 +206,28 @@ func (a *FileAdapter) List(ctx context.Context, c domain.ListCommand) (domain.Li
 		return domain.ListResult{}, err
 	}
 	return result, nil
+}
+
+// holdsEntries reports whether dir has an entry a listing would show; an
+// empty directory, or one holding only the console's stores, left at the
+// depth limit hides nothing.
+func (a *FileAdapter) holdsEntries(dir string) bool {
+	f, err := a.root.Open(dir)
+	if err != nil {
+		return true // unreadable: what it holds is unknown, so say it was not entered
+	}
+	defer f.Close()
+	for {
+		entries, err := f.ReadDir(16)
+		for _, entry := range entries {
+			if !consoleStore(entry.Name()) {
+				return true
+			}
+		}
+		if err != nil {
+			return false
+		}
+	}
 }
 
 // walk calls visit for each entry of dir, in byte order of name, and enters

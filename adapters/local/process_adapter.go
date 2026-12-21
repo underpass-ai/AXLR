@@ -58,12 +58,26 @@ func (a *ProcessAdapter) Run(ctx context.Context, c domain.ExecCommand) (domain.
 	cmd.Stdout = streamWriter{c: capture}
 	cmd.Stderr = streamWriter{c: capture, stderr: true}
 	configureProcess(cmd)
+	// The kill's own result is part of the proof that a timed-out tree is
+	// gone; Wait reads it after the watcher that ran it has finished.
+	kill, killErr := cmd.Cancel, errNotKilled
+	cmd.Cancel = func() error {
+		killErr = kill()
+		return killErr
+	}
 	cmd.WaitDelay = time.Second
 	if err := cmd.Start(); err != nil {
 		finish(false)
 		return domain.ExecResult{}, domain.Fail("start_failed", err.Error())
 	}
 	err = cmd.Wait()
+	// Wait ran past the deadline by less than WaitDelay only if every
+	// holder of stdout and stderr closed it on its own: the timer that
+	// would close them for Wait starts after the kill, at the deadline or
+	// later. Exec drops the ErrWaitDelay of a killed process, so the time
+	// is what tells.
+	deadline, _ := runCtx.Deadline()
+	outputClosed := time.Since(deadline) < cmd.WaitDelay
 	// The program exited successfully but a process it left in the background
 	// still held stdout or stderr. Kill that process group and report the
 	// program's result; output written after the pipes closed is lost.
@@ -74,14 +88,20 @@ func (a *ProcessAdapter) Run(ctx context.Context, c domain.ExecCommand) (domain.
 	}
 	// What the sandbox has to say, such as the destinations its egress
 	// proxy refused, ends the command's stderr.
-	if note := finish(outputCut || runCtx.Err() != nil); note != "" {
+	note, released := finish(outputCut || runCtx.Err() != nil)
+	if note != "" {
 		_, _ = (streamWriter{c: capture, stderr: true}).Write([]byte(note))
 	}
 	if ctx.Err() != nil {
 		return domain.ExecResult{}, &domain.Fault{Status: "cancelled", Code: "cancelled", Message: "process cancelled; prior effects may remain"}
 	}
 	if runCtx.Err() == context.DeadlineExceeded {
-		return domain.ExecResult{}, &domain.Fault{Status: "timed_out", Code: "timeout", Message: "process timed out; prior effects may remain"}
+		killed := killErr == nil || errors.Is(killErr, os.ErrProcessDone)
+		if !killed || !outputClosed || !released || cmd.ProcessState == nil {
+			return domain.ExecResult{}, &domain.Fault{Status: "timed_out", Code: "timeout", Message: "process timed out; prior effects may remain"}
+		}
+		stdout, stderr, captured, discarded := capture.finish()
+		return domain.ExecResult{}, &domain.ExecTimedOut{After: c.Timeout, Result: domain.ExecResult{ExitCode: cmd.ProcessState.ExitCode(), Stdout: stdout, Stderr: stderr, CapturedBytes: captured, DiscardedBytes: discarded, Truncated: discarded > 0}}
 	}
 	var exitErr *exec.ExitError
 	if err != nil && !errors.As(err, &exitErr) {
@@ -96,6 +116,11 @@ func (a *ProcessAdapter) Run(ctx context.Context, c domain.ExecCommand) (domain.
 	stdout, stderr, captured, discarded := capture.finish()
 	return domain.ExecResult{ExitCode: code, Stdout: stdout, Stderr: stderr, CapturedBytes: captured, DiscardedBytes: discarded, Truncated: discarded > 0 || outputCut}, nil
 }
+
+// errNotKilled is the kill's result until the timeout or a cancellation
+// runs it.
+var errNotKilled = errors.New("the process was not killed")
+
 func (a *ProcessAdapter) workspaceCwd(p string) (string, error) {
 	if p == "" {
 		p = "."

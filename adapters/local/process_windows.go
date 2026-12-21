@@ -4,6 +4,7 @@ package local
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,5 +49,15 @@ func killProcessTree(cmd *exec.Cmd) error {
 	if err := exec.CommandContext(ctx, "taskkill", "/T", "/F", "/PID", strconv.Itoa(cmd.Process.Pid)).Run(); err == nil {
 		return nil
 	}
-	return cmd.Process.Kill()
+	// Only the program itself dies here, and its children may run on: a
+	// timeout then keeps its unknown effect (#316).
+	err := cmd.Process.Kill()
+	if err == nil {
+		err = errTreeNotKilled
+	}
+	return err
 }
+
+// errTreeNotKilled is a kill that reached the program but not the
+// processes it started.
+var errTreeNotKilled = errors.New("taskkill failed; only the program was killed")
