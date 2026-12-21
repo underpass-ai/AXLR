@@ -30,6 +30,10 @@ func TestSessionReceiptIsJournaledBesideTheSnapshot(t *testing.T) {
 		{Kind: domain.ReceiptCallEnded, At: at.Add(3 * time.Second), Call: "read-1"},
 		{Kind: domain.ReceiptContextCompacted, At: at.Add(3500 * time.Millisecond)},
 		{Kind: domain.ReceiptRequestEnded, At: at.Add(4 * time.Second), Status: domain.ReceiptRequestCancelled, Usage: domain.UsageSample{PromptTokens: 10, Unmetered: true}},
+		// Jev's calls (issue #318): one OpenRouter billed, one that failed
+		// without a cost.
+		{Kind: domain.ReceiptJudgementEnded, At: at.Add(5 * time.Second), Status: domain.ReceiptRequestCompleted, Usage: domain.UsageSample{Cost: 0.00012, CostKnown: true, Total: 800 * time.Millisecond}},
+		{Kind: domain.ReceiptJudgementEnded, At: at.Add(6 * time.Second), Status: domain.ReceiptRequestFailed, Usage: domain.UsageSample{Total: 20 * time.Second}},
 	}
 	for _, entry := range want {
 		if err := store.AppendReceipt(ctx, id, entry); err != nil {

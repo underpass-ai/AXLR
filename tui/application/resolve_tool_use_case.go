@@ -65,6 +65,7 @@ func (u ResolveToolUseCase) Execute(ctx context.Context, s *domain.Session, id r
 	// correlation goes on the trace records (execution_budget.go).
 	ctx, cancel := executionDeadline(ctx, *s)
 	defer cancel()
+	ctx = withJudgeReceipt(ctx, u.Continue.Receipts, s.ID())
 	defer func() { returnErr = settleBudget(ctx, u.Store, s, returnErr) }()
 	u.Diagnostics = sessionDiagnostics(u.Diagnostics, *s)
 	u.Continue.Diagnostics = sessionDiagnostics(u.Continue.Diagnostics, *s)

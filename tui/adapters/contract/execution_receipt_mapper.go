@@ -25,6 +25,7 @@ func ExecutionReceipt(receipt domain.ExecutionReceipt) dto.ExecutionReceipt {
 		Calls:       make([]dto.ReceiptCall, 0, len(receipt.Calls)),
 		Compactions: receipt.Compactions,
 		Total:       executionUsage(receipt.Total),
+		Jev:         executionJev(receipt.Jev),
 		Complete:    receipt.Complete,
 	}
 	for _, id := range receipt.Sessions {

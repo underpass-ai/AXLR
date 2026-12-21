@@ -372,6 +372,16 @@ func (s *Server) recordApplicationEvent(id, op, actor, request string, e applica
 			fields["from"], fields["error"] = e.RouteFrom, e.RouteError
 		}
 		payload = fields
+	case application.EventFinalCheck:
+		kind = "jev.final_check"
+		fields := map[string]any{"status": e.FinalCheck.Status}
+		if e.FinalCheck.Reason != "" {
+			fields["reason"] = e.FinalCheck.Reason
+		}
+		if e.FinalCheck.Error != "" {
+			fields["error"] = e.FinalCheck.Error
+		}
+		payload = fields
 	case application.EventState:
 		switch e.State {
 		case domain.StatusComplete:

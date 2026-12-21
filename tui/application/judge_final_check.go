@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -32,43 +33,27 @@ const (
 // console turn that shows the verdict to the model, with the tool calls the
 // request has left (domain.JevNotePrefix); with none left there is nothing
 // the follow-up could do, and Jev is not asked. Outside the normal flow
-// (a live ceremony, a pending decision) and on any Jev failure it does
-// nothing: the check can only add a turn, never block one.
+// (a live ceremony, a pending decision) it does nothing, and on any Jev
+// failure the answer stands: the check can only add a turn, never block
+// one. A check that was due says how it ended, skipped included
+// (reportFinalCheck).
 func checkFinalAnswer(ctx context.Context, s *domain.Session, u ContinueTurnUseCase, emit func(Event) error) (bool, error) {
-	if !u.Judge.checksFinal(*s) || s.Status() != domain.StatusComplete {
+	start, due := finalCheckDue(*s, u.Judge)
+	if !due {
 		return false, nil
 	}
-	if _, live := s.Ceremony(); live {
+	skip := func(reason string) (bool, error) {
+		u.reportFinalCheck(*s, emit, FinalCheckOutcome{Status: FinalCheckSkipped, Reason: reason})
 		return false, nil
+	}
+	if reason := finalCheckBlocked(*s, u.Judge, start); reason != "" {
+		return skip(reason)
+	}
+	left := s.RequestCallsLeft(u.turnLimit())
+	if left <= 0 {
+		return skip(FinalCheckToolCallsSpent)
 	}
 	messages := s.Messages()
-	if len(messages) == 0 || messages[len(messages)-1].Role != root.RoleAssistant || len(messages[len(messages)-1].ToolCalls) > 0 {
-		return false, nil
-	}
-	// The request is the person's last message with everything after it,
-	// console messages included, so a later console turn (a memory reminder,
-	// a cancelled ceremony) neither repeats the check nor stands in for the
-	// person's request.
-	start := personRequest(messages)
-	if start < 0 {
-		return false, nil
-	}
-	// Jev's doubt marks a check that returned the answer; the memory
-	// reminder, which follows the check in the loop, marks one that passed
-	// it: until 30 November 2026 a passed check left no mark, and the
-	// reminder's reply was judged as the answer (issue #272).
-	for _, message := range messages[start+1:] {
-		if message.Role == root.RoleUser && (strings.HasPrefix(string(message.Content), jevFinalPrefix) || strings.HasPrefix(string(message.Content), MemoryReminderPrefix)) {
-			return false, nil
-		}
-	}
-	if personDecided(messages[start:]) {
-		return false, nil
-	}
-	left := u.turnLimit() - s.RequestCallsUsed()
-	if left <= 0 {
-		return false, nil
-	}
 	question, err := u.Judge.finalQuestion(messages, start)
 	if err != nil {
 		// Evidence axlr-v2 cannot send whole is an omission, counted so
@@ -76,12 +61,18 @@ func checkFinalAnswer(ctx context.Context, s *domain.Session, u ContinueTurnUseC
 		if u.Diagnostics != nil && u.Judge.Decisions.v2() {
 			_ = u.Diagnostics.Record(DiagnosticEvent{Stage: DiagnosticJudgement, ErrorClass: DiagnosticErrorInvalidState})
 		}
-		return false, nil
+		if errors.Is(err, ErrJudgeEvidenceTooLarge) {
+			return skip(FinalCheckEvidenceTooLarge)
+		}
+		return skip(FinalCheckEvidenceUnreadable)
 	}
 	started := time.Now()
 	verdict, err := u.Judge.Port.Judge(ctx, question)
 	if err == nil && u.Judge.Decisions.v2() {
 		err = ValidateJudgementVerdict(question, verdict, u.Judge.Decisions.Model)
+	}
+	if err == nil && verdict.Yes == nil {
+		err = errors.New("Jev gave no probability")
 	}
 	if u.Diagnostics != nil {
 		class := DiagnosticErrorNone
@@ -93,11 +84,16 @@ func checkFinalAnswer(ctx context.Context, s *domain.Session, u ContinueTurnUseC
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}
+	if err != nil {
+		u.reportFinalCheck(*s, emit, FinalCheckOutcome{Status: FinalCheckFailed, Error: bounded(err.Error(), 200)})
+		return false, nil
+	}
 	threshold := u.Judge.Threshold
 	if threshold <= 0 || threshold >= 1 {
 		threshold = DefaultJudgeThreshold
 	}
-	if err != nil || verdict.Yes == nil || *verdict.Yes >= threshold {
+	if *verdict.Yes >= threshold {
+		u.reportFinalCheck(*s, emit, FinalCheckOutcome{Status: FinalCheckPassed, Yes: verdict.Yes})
 		return false, nil
 	}
 	note := finalCheckNote(*verdict.Yes, left)
@@ -109,7 +105,56 @@ func checkFinalAnswer(ctx context.Context, s *domain.Session, u ContinueTurnUseC
 		return false, err
 	}
 	*s = next
+	u.reportFinalCheck(*s, emit, FinalCheckOutcome{Status: FinalCheckDoubted, Yes: verdict.Yes})
 	return true, emitSession(s, emit)
+}
+
+// finalCheckDue reports a session whose last message is a final answer the
+// check is for, with the index of the person's request it answers: Jev's
+// final check is on, and the request was not checked or reminded yet.
+func finalCheckDue(s domain.Session, j *Judge) (int, bool) {
+	if j == nil || j.Port == nil || !j.FinalCheck || s.Status() != domain.StatusComplete {
+		return -1, false
+	}
+	if _, live := s.Ceremony(); live {
+		return -1, false
+	}
+	messages := s.Messages()
+	if len(messages) == 0 || messages[len(messages)-1].Role != root.RoleAssistant || len(messages[len(messages)-1].ToolCalls) > 0 {
+		return -1, false
+	}
+	// The request is the person's last message with everything after it,
+	// console messages included, so a later console turn (a memory reminder,
+	// a cancelled ceremony) neither repeats the check nor stands in for the
+	// person's request.
+	start := personRequest(messages)
+	if start < 0 {
+		return -1, false
+	}
+	// Jev's doubt marks a check that returned the answer; the memory
+	// reminder, which follows the check in the loop, marks one that passed
+	// it: until 30 November 2026 a passed check left no mark, and the
+	// reminder's reply was judged as the answer (issue #272).
+	for _, message := range messages[start+1:] {
+		if message.Role == root.RoleUser && (strings.HasPrefix(string(message.Content), jevFinalPrefix) || strings.HasPrefix(string(message.Content), MemoryReminderPrefix)) {
+			return -1, false
+		}
+	}
+	return start, true
+}
+
+// finalCheckBlocked is why a due check may not ask Jev about the request
+// at start, empty when it may.
+func finalCheckBlocked(s domain.Session, j *Judge, start int) string {
+	switch {
+	case j.Refused() != nil:
+		return FinalCheckJevRefused
+	case s.KeepsRequestsOnHost():
+		return FinalCheckRequestsOnHost
+	case personDecided(s.Messages()[start:]):
+		return FinalCheckPersonDecided
+	}
+	return ""
 }
 
 // finalQuestion is the final check's question for the request that starts

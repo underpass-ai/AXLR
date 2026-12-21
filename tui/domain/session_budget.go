@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	axlr "github.com/underpass-ai/AXLR/domain"
 )
@@ -160,6 +161,20 @@ func MemoryNote(content axlr.Text) bool {
 // out.
 func (s Session) RequestCallsUsed() int {
 	return requestCalls(s.state.Messages, len(s.state.Messages))
+}
+
+// RequestCallsLeft is how many tool calls the person's last request may
+// still make, which a Jev follow-up gets (JevNotePrefix): the turn's
+// allowance less the calls the request made, and no more than the
+// execution's own tool_calls leave. Until 19 December 2026 the final check
+// counted against turn_tool_calls alone, so a run whose budget raised the
+// allowance past 32 calls was never checked (issue #315).
+func (s Session) RequestCallsLeft(turnLimit int) int {
+	left := s.turnAllowance(turnLimit) - s.RequestCallsUsed()
+	if b := s.state.Budget; b != nil && b.Budget.ToolCalls() > 0 {
+		left = min(left, b.Budget.ToolCalls()-s.BudgetSpend(UsageLedger{}, time.Time{}).ToolCalls)
+	}
+	return max(0, left)
 }
 
 // lastTurnStart is the index of the user message that started the current

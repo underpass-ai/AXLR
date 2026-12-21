@@ -29,5 +29,6 @@ type ExecutionReceipt struct {
 	// its window.
 	Compactions int            `json:"compactions"`
 	Total       ExecutionUsage `json:"total"`
+	Jev         *ExecutionJev  `json:"jev,omitempty"`
 	Complete    bool           `json:"complete"`
 }

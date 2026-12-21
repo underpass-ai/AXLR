@@ -27,9 +27,9 @@ var _ application.SessionReceiptPort = (*SessionStore)(nil)
 var errReceiptFull = errors.New("the session's receipt journal reached 4 MiB")
 
 // sessionReceiptLine is one line of <id>.receipt.jsonl beside the snapshot:
-// appended and synced as a request or a call starts and ends, never
-// rewritten, so a crash loses at most the line it was writing. Durations
-// are milliseconds and costs dollars.
+// appended and synced as a request or a call starts and ends, and as a Jev
+// call ends, never rewritten, so a crash loses at most the line it was
+// writing. Durations are milliseconds and costs dollars.
 type sessionReceiptLine struct {
 	Version          int      `json:"v"`
 	Kind             string   `json:"kind"`
@@ -153,6 +153,15 @@ func receiptLine(entry domain.ReceiptEntry) sessionReceiptLine {
 		line.FirstByteMS, line.TotalMS, line.Unmetered = usage.FirstByte.Milliseconds(), usage.Total.Milliseconds(), usage.Unmetered
 		if usage.CostKnown {
 			cost := usage.Cost
+			line.CostUSD = &cost
+		}
+	}
+	if entry.Kind == domain.ReceiptJudgementEnded {
+		// A Jev call: how it ended, its time and the cost its provider
+		// reported, if any.
+		line.Status, line.TotalMS = string(entry.Status), entry.Usage.Total.Milliseconds()
+		if entry.Usage.CostKnown {
+			cost := entry.Usage.Cost
 			line.CostUSD = &cost
 		}
 	}

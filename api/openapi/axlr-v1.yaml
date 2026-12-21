@@ -413,10 +413,10 @@ components:
         operation_id: {type: string}
         sequence: {type: integer, minimum: 1}
         time: {type: string, format: date-time}
-        type: {type: string, enum: [turn.started, model.routed, text.delta, tool.requested, approval.required, tool.completed, artifact, turn.completed, turn.interrupted, operation.failed, approval.decision]}
+        type: {type: string, enum: [turn.started, model.routed, jev.final_check, text.delta, tool.requested, approval.required, tool.completed, artifact, turn.completed, turn.interrupted, operation.failed, approval.decision]}
         payload:
           type: object
-          description: The event that ends a turn (approval.required, turn.completed, turn.interrupted, operation.failed) carries the execution's result in `result`. A model.routed event, before each request of a session with a routing, carries `model` and `route` (ranked, or fallback with `from`, the model that failed, and its `error`). An artifact event, after the tool.completed of the axlr_deliver call that delivered it, carries `call_id` and `artifact` (ExecutionArtifact). Every event of a session with a correlation carries it in `correlation`.
+          description: The event that ends a turn (approval.required, turn.completed, turn.interrupted, operation.failed) carries the execution's result in `result`. A model.routed event, before each request of a session with a routing, carries `model` and `route` (ranked, or fallback with `from`, the model that failed, and its `error`). A jev.final_check event says how Jev's final check of an answer that was due ended, its `status` passed, doubted, failed (with its `error`) or skipped (with its `reason`). An artifact event, after the tool.completed of the axlr_deliver call that delivered it, carries `call_id` and `artifact` (ExecutionArtifact). Every event of a session with a correlation carries it in `correlation`.
     ExecutionResult:
       type: object
       description: The runtime contract's result object (docs/runtime-contract.md); the same object `axlr-tui --exec --json` writes last.
@@ -431,6 +431,7 @@ components:
         error: {type: string}
         tool_calls: {type: array, items: {$ref: '#/components/schemas/ExecutionCall'}}
         usage: {$ref: '#/components/schemas/ExecutionUsage'}
+        jev: {$ref: '#/components/schemas/ExecutionJev'}
         artifacts: {type: array, items: {$ref: '#/components/schemas/ExecutionArtifact'}, description: What the execution delivered with axlr_deliver, in every session it spanned, in delivery order; a later delivery of the same reference replaces the earlier one.}
         correlation: {$ref: '#/components/schemas/ExecutionCorrelation'}
     ExecutionReceipt:
@@ -484,6 +485,7 @@ components:
         tool_calls: {type: array, items: {$ref: '#/components/schemas/ReceiptCall'}}
         compactions: {type: integer, minimum: 0, description: How many times a local model's request was cut to fit its window.}
         total: {$ref: '#/components/schemas/ExecutionUsage'}
+        jev: {$ref: '#/components/schemas/ExecutionJev'}
         complete: {type: boolean, description: Every request the ledgers counted and every call that ran is itemized.}
     ReceiptRequest:
       type: object
@@ -632,6 +634,15 @@ components:
         task_id: {type: string, maxLength: 128}
         execution_id: {type: string, maxLength: 128}
         trace_id: {type: string, maxLength: 128}
+    ExecutionJev:
+      type: object
+      description: What the execution's calls to Jev, the TypeSafe judge, came to, beside the model's usage, from the sessions' receipt journals; absent when Jev was not called.
+      required: [calls, failed, cost_usd, cost_calls]
+      properties:
+        calls: {type: integer, description: Every call made to Jev (the final check, axlr_judge, the settlement).}
+        failed: {type: integer, description: Calls Jev did not answer (an error, a refusal, a timeout, a cancellation).}
+        cost_usd: {type: [number, 'null'], description: Dollars of the cost_calls; null when no call reported a cost, as through TypeSafe's own API.}
+        cost_calls: {type: integer, description: Calls whose provider reported a cost (OpenRouter's usage.cost).}
     ExecutionUsage:
       type: object
       required: [requests, prompt_tokens, cached_tokens, cache_write_tokens, completion_tokens, reasoning_tokens, cost_usd, cost_requests, unmetered_requests]

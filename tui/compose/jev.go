@@ -60,8 +60,9 @@ func JevJudge(settings *storage.JevSettings, getenv func(string) string) (Jev, e
 	}
 	decisions := application.JudgeDecisions{Policy: policy, Supersede: settings.V2Supersede, Model: model}
 	// The guard stops asking once the provider refuses the key or the
-	// credits (issue #298).
-	jev.Judge = &application.Judge{Port: &application.GuardedJudgement{Port: client}, Tool: settings.Tool, FinalCheck: settings.FinalCheck, Threshold: settings.FinalThreshold, Decisions: decisions}
+	// credits (issue #298); under it each call that is made goes to the
+	// session's receipt (issue #318).
+	jev.Judge = &application.Judge{Port: &application.GuardedJudgement{Port: application.JournaledJudgement{Port: client}}, Tool: settings.Tool, FinalCheck: settings.FinalCheck, Threshold: settings.FinalThreshold, Decisions: decisions}
 	return jev, nil
 }
 
