@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -149,7 +150,21 @@ func (e *Executor) execute(ctx context.Context, req dto.Request, processes *loca
 	}
 	if err != nil {
 		var fault *domain.Fault
-		if errors.Is(err, context.DeadlineExceeded) {
+		var stopped *domain.ExecTimedOut
+		if errors.As(err, &stopped) {
+			// A definite end: the output comes back with the error, and
+			// the message says the one thing that changes the outcome
+			// (19 December 2026, #316: cargo test cut at the default 30 s).
+			r.Status = "timed_out"
+			next := fmt.Sprintf("To let it finish, run it again with a larger timeout_ms, at most %d", e.config.MaxTimeout.Milliseconds())
+			if time.Duration(stopped.After) >= e.config.MaxTimeout {
+				next = fmt.Sprintf("It had the longest timeout_ms allowed, %d: run a narrower command, or split the work", e.config.MaxTimeout.Milliseconds())
+			}
+			r.Error = &dto.Failure{Code: "timeout", Message: stopped.Error() + "; stdout and stderr hold its output until then. " + next}
+			output := (ResponseMapper{}).Map(stopped.Result).(dto.ExecOutput)
+			output.TimedOut = true
+			r.Output = output
+		} else if errors.Is(err, context.DeadlineExceeded) {
 			r.Status = "timed_out"
 			r.Error = &dto.Failure{Code: "timeout", Message: "plugin request timed out; prior effects may remain"}
 		} else if errors.Is(err, context.Canceled) {

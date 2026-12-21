@@ -468,3 +468,77 @@ func TestSearchAndListLeaveTheConsoleStoresOut(t *testing.T) {
 		t.Fatalf("explicit .axlr listing %v", got)
 	}
 }
+
+// On 19 December 2026 (#314) a model listed three folders recursively
+// without max_depth, the default 3 never entered terrain/domain/src, and
+// the model read 97 of 188 .rs files and called them all: nothing in the
+// result said the walk had stopped above them. A listing now names the
+// directories it reached at max_depth and did not enter, as next_offset
+// says a page continues.
+func TestListSaysWhichDirectoriesTheDepthLimitLeftUnentered(t *testing.T) {
+	dir, e := searchTree(t, map[string]string{
+		"terrain/domain/src/sown/field.rs": "x",
+		"terrain/domain/src/lib.rs":        "x",
+		"terrain/domain/Cargo.toml":        "x",
+		"water/app/main/run.rs":            "x",
+		"water/app/store/.axlr/s.json":     "x",
+		"water/app/.git/HEAD":              "x",
+	})
+	if err := os.MkdirAll(filepath.Join(dir, "water", "app", "empty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out := listFor(t, e, `{"recursive":true}`)
+	if !out.DepthLimited || !reflect.DeepEqual(out.DirsNotEntered, []string{"terrain/domain/src", "water/app/main"}) || out.DirsNotEnteredMore != 0 || out.Truncated {
+		t.Fatalf("default depth: limited %v, dirs %v, more %d, truncated %v", out.DepthLimited, out.DirsNotEntered, out.DirsNotEnteredMore, out.Truncated)
+	}
+	// The directories match no glob of files, and are named all the same.
+	if rs := listFor(t, e, `{"recursive":true,"glob":"*.rs"}`); len(rs.Entries) != 0 || !reflect.DeepEqual(rs.DirsNotEntered, []string{"terrain/domain/src", "water/app/main"}) {
+		t.Fatalf("glob: entries %v, dirs %v", entryNames(rs), rs.DirsNotEntered)
+	}
+	if all := listFor(t, e, `{"recursive":true,"max_depth":8}`); all.DepthLimited || all.DirsNotEntered != nil {
+		t.Fatalf("whole tree: %+v", all)
+	}
+	// A plain listing is one level by request, not a walk the limit cut.
+	if plain := listFor(t, e, `{"path":"terrain"}`); plain.DepthLimited || plain.DirsNotEntered != nil {
+		t.Fatalf("not recursive: %+v", plain)
+	}
+	encoded, _ := json.Marshal(listFor(t, e, `{"recursive":true,"max_depth":1,"path":"terrain/domain"}`))
+	if string(encoded) != `{"entries":[{"path":"terrain/domain/Cargo.toml","type":"file","size":1},{"path":"terrain/domain/src","type":"dir"}],"truncated":false,"depth_limited":true,"dirs_not_entered":["terrain/domain/src"]}` {
+		t.Fatalf("output contract: %s", encoded)
+	}
+}
+
+// The list is capped like a page, with the number left out; across pages
+// each directory is named once, on the page its place in the walk falls on.
+func TestListNamesEachUnenteredDirectoryOnceAcrossPages(t *testing.T) {
+	files := map[string]string{}
+	for i := 0; i < 25; i++ {
+		files[fmt.Sprintf("d%02d/f.txt", i)] = "x"
+	}
+	_, e := searchTree(t, files)
+	whole := listFor(t, e, `{"recursive":true,"max_depth":1}`)
+	if len(whole.DirsNotEntered) != 20 || whole.DirsNotEnteredMore != 5 || whole.DirsNotEntered[0] != "d00" || whole.DirsNotEntered[19] != "d19" {
+		t.Fatalf("cap: %v and %d more", whole.DirsNotEntered, whole.DirsNotEnteredMore)
+	}
+	var named []string
+	offset := 0
+	for pages := 0; pages < 10; pages++ {
+		page := listFor(t, e, fmt.Sprintf(`{"recursive":true,"max_depth":1,"max_entries":7,"offset":%d}`, offset))
+		if page.DirsNotEnteredMore != 0 {
+			t.Fatalf("page at %d: %d more", offset, page.DirsNotEnteredMore)
+		}
+		named = append(named, page.DirsNotEntered...)
+		if page.NextOffset == 0 {
+			break
+		}
+		offset = page.NextOffset
+	}
+	if len(named) != 25 {
+		t.Fatalf("pages named %d directories: %v", len(named), named)
+	}
+	for i, name := range named {
+		if name != fmt.Sprintf("d%02d", i) {
+			t.Fatalf("pages named %v", named)
+		}
+	}
+}

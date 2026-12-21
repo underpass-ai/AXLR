@@ -18,7 +18,9 @@ const (
 
 // Search and list bounds. A walk stops at searchFiles files or
 // searchScanBytes bytes read and reports limit_reached; a page holds at most
-// its result count and max_bytes of encoded output, 64 KiB by default.
+// its result count and max_bytes of encoded output, 64 KiB by default. A
+// listing page names at most maxUnenteredDirs of the directories a
+// recursive walk left at max_depth, and counts the rest.
 const (
 	defaultSearchResults = 50
 	maxSearchResults     = 200
@@ -27,14 +29,19 @@ const (
 	maxListEntries       = 500
 	defaultListDepth     = 3
 	maxListDepth         = 8
+	maxUnenteredDirs     = 20
 	defaultListingBytes  = 64 << 10
 	searchFiles          = 20000
 	searchScanBytes      = 64 << 20
 	listVisits           = 20000
 )
 
-// HardTimeout is the longest timeout an exec request may ask for.
-const HardTimeout = 5 * time.Minute
+// DefaultTimeout is an exec request's timeout when it names none, and
+// HardTimeout the longest one it may ask for.
+const (
+	DefaultTimeout = 30 * time.Second
+	HardTimeout    = 5 * time.Minute
+)
 
 // HardOutputBytes is the most output an exec request may ask to keep. The
 // local_exec schema the console offers states both limits.

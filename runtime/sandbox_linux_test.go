@@ -140,4 +140,8 @@ func TestSandboxedExecTimesOutPromptly(t *testing.T) {
 	if r.Status != "timed_out" || time.Since(started) > 10*time.Second {
 		t.Fatalf("%+v after %v", r, time.Since(started))
 	}
+	// bwrap and the command die with the group, so the stop is seen (#316).
+	if out, ok := r.Output.(dto.ExecOutput); !ok || !out.TimedOut {
+		t.Fatalf("stop not seen under the sandbox: %#v %+v", r.Output, r.Error)
+	}
 }

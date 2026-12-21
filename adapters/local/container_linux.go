@@ -23,7 +23,8 @@ const (
 // launch runs program in a container that is removed when it ends. The
 // program replaces the image's entrypoint; a bare name is found on the
 // image's PATH. A container the runtime still runs after its client was
-// killed is removed by finish.
+// killed is removed by finish, which reports it gone only if the removal
+// succeeded.
 func (c *Container) launch(s *Sandbox, root, cwd, program string, args []string) (launch, error) {
 	name, err := containerName()
 	if err != nil {
@@ -70,16 +71,17 @@ func (c *Container) launch(s *Sandbox, root, cwd, program string, args []string)
 	}
 	run = append(run, "--workdir", cwd, "--entrypoint", entry, c.Image)
 	runtime := c.Runtime
-	finish := func(stopped bool) string {
+	finish := func(stopped bool) (string, bool) {
+		gone := true
 		if stopped {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			_ = exec.CommandContext(ctx, runtime, "rm", "--force", name).Run()
+			gone = exec.CommandContext(ctx, runtime, "rm", "--force", name).Run() == nil
 			cancel()
 		}
 		if proxy != nil {
-			return proxy.close()
+			return proxy.close(), gone
 		}
-		return ""
+		return "", gone
 	}
 	return launch{program: runtime, args: append(run, args...), finish: finish}, nil
 }

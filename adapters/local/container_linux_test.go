@@ -55,13 +55,13 @@ func TestTheContainerProfileRunsReadOnlyWithoutPrivilegeOrNetwork(t *testing.T) 
 		t.Fatal(err)
 	}
 	args = strings.Join(l.args, " ")
-	note := l.finish(false)
+	note, gone := l.finish(false)
 	for _, want := range []string{"--network none", "type=bind,source=/usr/local/bin/axlr-tui,target=/.axlr/relay,readonly", ",target=/.axlr/egress.sock --env HTTP_PROXY=http://127.0.0.1:3128", "--entrypoint /.axlr/relay registry.example/tools:1 " + EgressRelayCommand + " 127.0.0.1:3128 /.axlr/egress.sock -- curl https://api.github.com"} {
 		if !strings.Contains(args, want) {
 			t.Errorf("missing %q in %s", want, args)
 		}
 	}
-	if note != "" {
+	if note != "" || !gone {
 		t.Fatalf("note %q", note)
 	}
 }
