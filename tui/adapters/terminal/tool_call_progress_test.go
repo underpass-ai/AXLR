@@ -19,7 +19,7 @@ func TestFooterNamesTheStreamingToolCall(t *testing.T) {
 		t.Fatal("tool call preparation without a name lost its generic status")
 	}
 	m = update(m, application.Event{Kind: application.EventToolCallProgress, ToolCallName: "local_write", ToolCallBytes: 4300})
-	if !strings.Contains(m.View().Content, "Model is preparing local_write · 4.2\u00a0KB") {
+	if !strings.Contains(m.View().Content, "Preparing local_write · 4.2\u00a0KB received · 00:00 elapsed") {
 		t.Fatalf("footer does not name the streaming tool call:\n%s", m.View().Content)
 	}
 	m = update(m, application.Event{Kind: application.EventTextDelta, Text: "answer"})
