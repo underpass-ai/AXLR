@@ -281,6 +281,11 @@ func (s *Server) handleSetSessionMode(w http.ResponseWriter, r *http.Request) {
 		writeError(w, requestID(r), 409, "invalid_state", "decide or cancel the session's turn before changing its mode")
 		return
 	}
+	if run, live := session.Ceremony(); live {
+		// Its steps would go on under a mode that is not theirs.
+		writeError(w, requestID(r), 409, "ceremony_running", "the session runs "+run.Definition+"; it returns to normal mode when it ends")
+		return
+	}
 	if err := (application.SetSessionModeUseCase{Store: s.sessions}).Execute(r.Context(), &session, mode); err != nil {
 		writeError(w, requestID(r), 500, "storage_error", "unable to change mode")
 		return

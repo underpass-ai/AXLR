@@ -19,13 +19,22 @@ type eventBatcher struct {
 	requestID   string
 	// session is the session the use case drives, read when a state event
 	// ends the turn to put its result in the event; nil records none.
-	session     *domain.Session
+	session *domain.Session
+	// ceremony is where the session's ceremony stood at the last event.
+	ceremony    *ceremonyPlace
 	text        strings.Builder
 	lastPersist time.Time
 }
 
 func newEventBatcher(server *Server, sessionID, operationID, actor, requestID string, session *domain.Session) *eventBatcher {
-	return &eventBatcher{server: server, sessionID: sessionID, operationID: operationID, actor: actor, requestID: requestID, session: session, lastPersist: time.Now()}
+	batch := &eventBatcher{server: server, sessionID: sessionID, operationID: operationID, actor: actor, requestID: requestID, session: session, lastPersist: time.Now()}
+	if session != nil {
+		if run, live := session.Ceremony(); live {
+			place := placeOf(run)
+			batch.ceremony = &place
+		}
+	}
+	return batch
 }
 
 func (b *eventBatcher) Emit(event application.Event) error {
@@ -33,7 +42,10 @@ func (b *eventBatcher) Emit(event application.Event) error {
 		if err := b.Flush(); err != nil {
 			return err
 		}
-		return b.server.recordApplicationEvent(b.sessionID, b.operationID, b.actor, b.requestID, event, b.session)
+		if err := b.server.recordApplicationEvent(b.sessionID, b.operationID, b.actor, b.requestID, event, b.session); err != nil {
+			return err
+		}
+		return b.journalCeremony(event)
 	}
 	for _, char := range string(event.Text) {
 		if b.text.Len()+len(string(char)) > 4096 {

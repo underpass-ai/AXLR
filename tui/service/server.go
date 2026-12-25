@@ -239,6 +239,8 @@ func (s *Server) apiRoutes() *http.ServeMux {
 	mux.HandleFunc("POST /v1/sessions/{id}/close", s.handleCloseSession)
 	mux.HandleFunc("GET /v1/sessions/{id}/limits", s.handleGetLimits)
 	mux.HandleFunc("POST /v1/sessions/{id}/budget-grants", s.handleGrantSessionBudget)
+	mux.HandleFunc("GET /v1/sessions/{id}/ceremony", s.handleGetCeremony)
+	mux.HandleFunc("POST /v1/sessions/{id}/ceremony", s.handleStartCeremony)
 	mux.HandleFunc("GET /v1/approval-policy", s.handleGetApprovalPolicy)
 	mux.HandleFunc("GET /v1/tools", s.handleTools)
 	mux.HandleFunc("POST /v1/tool-calls", s.handleCreateToolCall)

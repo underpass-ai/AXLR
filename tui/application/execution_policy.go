@@ -1,6 +1,8 @@
 package application
 
 import (
+	"encoding/json"
+
 	root "github.com/underpass-ai/AXLR/domain"
 	"github.com/underpass-ai/AXLR/tui/domain"
 )
@@ -13,6 +15,11 @@ func policyVerdict(s domain.Session, tool domain.AvailableTool, arguments root.J
 		return domain.PolicyAllow, ""
 	}
 	verdict, reason := policy.Judge(tool, arguments)
+	if tool.Identity.Kind == domain.ToolKindHost && tool.Identity.LocalOperation == domain.HostOperationStepDone && verdict != domain.PolicyForbid {
+		if why := forbiddenCheck(s, policy, arguments); why != "" {
+			return domain.PolicyForbid, why
+		}
+	}
 	if verdict == domain.PolicyForbid || tool.Identity.Kind != domain.ToolKindLocal || tool.Identity.LocalOperation != "exec" {
 		return verdict, reason
 	}
@@ -25,6 +32,34 @@ func policyVerdict(s domain.Session, tool domain.AvailableTool, arguments root.J
 		}
 	}
 	return verdict, reason
+}
+
+// forbiddenCheck is why the policy forbids a check command a hand-back
+// proposes, "" when it does not: the console runs it as the model's
+// local_exec would, so a rule on that command holds for both.
+func forbiddenCheck(s domain.Session, policy domain.ExecutionPolicy, arguments root.JSONValue) string {
+	run, live := s.Ceremony()
+	if !live {
+		return ""
+	}
+	exec, known := toolByIdentity(s.ToolSnapshot(), localIdentity("exec"))
+	if !known {
+		return ""
+	}
+	for _, command := range approvalChecks(run, arguments) {
+		encoded, err := json.Marshal(map[string]any{"program": command.Program, "args": append([]string{}, command.Args...)})
+		if err != nil {
+			return err.Error()
+		}
+		call, err := root.NewJSONObject(encoded)
+		if err != nil {
+			return err.Error()
+		}
+		if verdict, reason := policy.Judge(exec, call); verdict == domain.PolicyForbid {
+			return "check_command: " + reason
+		}
+	}
+	return ""
 }
 
 // policyRefusal is the PolicyDenial of a call the session's policy forbids.

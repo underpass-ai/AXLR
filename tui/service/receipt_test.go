@@ -92,7 +92,7 @@ func TestReceiptSurvivesARestartOfTheService(t *testing.T) {
 	}
 	// Resumed as the runbook says: an interrupted session with no pending
 	// call takes a new prompt.
-	restarted.runTurn(context.Background(), created.ID, "fedcba9876543210fedcba9876543210", "alice", "request-1", "continue")
+	restarted.runTurn(context.Background(), created.ID, "fedcba9876543210fedcba9876543210", "alice", "request-1", "continue", "")
 	session, err = restarted.loadSession(context.Background(), created.ID)
 	if err != nil || session.Status() != domain.StatusComplete {
 		t.Fatalf("after the resume: %v %v", session.Status(), err)
