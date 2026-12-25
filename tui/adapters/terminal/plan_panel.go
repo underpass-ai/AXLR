@@ -182,17 +182,20 @@ func (m AppModel) planKey(k tea.KeyPressMsg) (AppModel, tea.Cmd) {
 				return m.refreshPlanPanel(), nil
 			}
 		}
-		if len(m.PlanPanel.Records) > 0 {
-			m.Status.Error = m.Theme.T("plans.nothingInterrupted")
-			return m, nil
-		}
+		// Nothing to resume: r is said to do nothing and is a letter too.
+		m.Status.Error = m.Theme.T("plans.nothingInterrupted")
 	case "n":
 		m.overlay = ""
 		return m.armPlanMode()
 	}
 	if writes(k) && m.Info.Viewport.AtTop() && m.Info.Viewport.AtBottom() {
+		notice := m.Status.Error
 		m.overlay = ""
-		return m.typeIntoComposer(k)
+		next, cmd := m.typeIntoComposer(k)
+		if k.String() == "r" {
+			next.Status.Error = notice
+		}
+		return next, cmd
 	}
 	m.Info.Viewport, _ = m.Info.Viewport.Update(k)
 	return m, nil

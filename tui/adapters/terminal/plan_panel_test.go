@@ -123,8 +123,10 @@ func TestPlanWithNoPlanRunningShowsThePlansAndArmsOnlyOnN(t *testing.T) {
 // A message typed over the panel is kept whole, its first letter too, and
 // does not become a brief: only n arms plan mode.
 func TestAMessageTypedOverThePlansPanelReachesTheComposer(t *testing.T) {
-	for _, text := range []string{"hola", "refactor", "/mcp"} {
-		m := planModel(t, &fakePlans{})
+	// The panel of plans that ended is as open to a message as an empty one.
+	ended := samplePlan(domain.PlanDone)
+	for text, records := range map[string][]domain.PlanRecord{"hola": nil, "refactor": nil, "/mcp": nil, "refactor the parser": {ended}, "haz algo": {ended}} {
+		m := planModel(t, &fakePlans{records: records})
 		m = runSlash(m, "/plan")
 		for _, r := range text {
 			m = update(m, typed(r))
