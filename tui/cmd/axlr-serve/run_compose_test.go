@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"math/big"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -66,6 +67,57 @@ func serveConfig(t *testing.T, settings string) string {
 	return write("service.json", data)
 }
 
+// runUntilLive runs the service on the configuration at path, stops it once
+// its liveness probe answers, and returns its exit code and stderr. Stopped
+// after a fixed 500 ms, it had not always started: on 25 December 2026 that
+// failed the release of v0.21.0 on a slow macOS runner.
+func runUntilLive(t *testing.T, path string) (int, string) {
+	t.Helper()
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe := free.Addr().String()
+	free.Close()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config map[string]any
+	if err := json.Unmarshal(data, &config); err != nil {
+		t.Fatal(err)
+	}
+	config["probe_listen"] = probe
+	data, _ = json.Marshal(config)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	live := make(chan bool, 1)
+	go func() {
+		defer cancel()
+		client := &http.Client{Timeout: 5 * time.Second}
+		defer client.CloseIdleConnections()
+		for ctx.Err() == nil {
+			if response, err := client.Get("http://" + probe + "/livez"); err == nil {
+				response.Body.Close()
+				live <- true
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		live <- false
+	}()
+	var stdout, stderr bytes.Buffer
+	code := run(ctx, []string{"--config", path}, &stdout, &stderr)
+	cancel()
+	if !<-live {
+		t.Fatalf("the service did not start, code %d:\n%s", code, stderr.String())
+	}
+	return code, stderr.String()
+}
+
 // The service composes the console's loop and starts: with the defaults,
 // and with a settings file that names a remote OpenAI-compatible model by
 // its key variable, the way Grok is reached without OpenRouter.
@@ -77,12 +129,7 @@ func TestRunComposesTheLoopAndStarts(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := serveConfig(t, settings)
-			ctx, cancel := context.WithCancel(context.Background())
-			timer := time.AfterFunc(500*time.Millisecond, cancel)
-			defer timer.Stop()
-			var stdout, stderr bytes.Buffer
-			code := run(ctx, []string{"--config", path}, &stdout, &stderr)
-			output := stderr.String()
+			code, output := runUntilLive(t, path)
 			t.Log(output)
 			for _, failure := range []string{"invalid", "unavailable:", "state unavailable", "workspace unavailable", "provider unavailable", "exec sandbox:", "xai-never-print"} {
 				if strings.Contains(output, failure) {
@@ -140,12 +187,7 @@ func TestRunStartsWithJevOffWhenItCannotBeAsked(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := serveConfig(t, `{"exec_sandbox":{"mode":"off"},"jev":`+tc.jev+`}`)
-			ctx, cancel := context.WithCancel(context.Background())
-			timer := time.AfterFunc(500*time.Millisecond, cancel)
-			defer timer.Stop()
-			var stdout, stderr bytes.Buffer
-			code := run(ctx, []string{"--config", path}, &stdout, &stderr)
-			output := stderr.String()
+			code, output := runUntilLive(t, path)
 			if code != 0 || strings.Contains(output, "test-key") {
 				t.Fatalf("code %d:\n%s", code, output)
 			}
