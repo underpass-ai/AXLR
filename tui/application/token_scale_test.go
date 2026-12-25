@@ -97,7 +97,7 @@ func TestAServerRefusalSizesTheRetryAndCorrectsAStaleFactor(t *testing.T) {
 	if err := session.BeginTurn("Keep the original tests", turnTools()); err != nil {
 		t.Fatal(err)
 	}
-	if err := session.CompleteAssistant(assistant(root.Text("Decided to keep parser behavior. " + strings.Repeat("detail ", 1700)))); err != nil {
+	if err := session.CompleteAssistant(assistant(root.Text("Decided to keep parser behavior. " + strings.Repeat("detail ", 1600)))); err != nil {
 		t.Fatal(err)
 	}
 	if err := session.BeginTurn(root.Text(strings.Repeat("y", 2000)), turnTools()); err != nil {

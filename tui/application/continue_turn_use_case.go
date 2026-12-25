@@ -322,7 +322,7 @@ func (u ContinueTurnUseCase) Execute(ctx context.Context, session *domain.Sessio
 			tools = withoutTool(withoutTool(withoutTool(withoutTool(tools, HostForgeToolName), HostRemoveToolName), HostInstallToolName), HostPublishToolName)
 		}
 	}
-	req := root.CompletionRequest{Model: model, Messages: append([]root.Message{guidance}, currentTurnReasoning(projection.Messages)...), Tools: tools}
+	req := root.CompletionRequest{Model: model, Messages: append([]root.Message{guidance}, asSent(currentTurnReasoning(projection.Messages), session.Corrections(), projection.TurnCompacted)...), Tools: tools}
 	// A retry after the server refused a compacted request compacts again
 	// from the request as projected, not from the compacted one: a folded
 	// request is no transcript suffix, and until 20 November 2026 its retry
@@ -614,6 +614,7 @@ func (u ContinueTurnUseCase) Execute(ctx context.Context, session *domain.Sessio
 		_ = u.Calibration.Observe(context.WithoutCancel(ctx), req.Model, result.RequestBytes, result.Usage.PromptTokens)
 	}
 	next := *session
+	result.Message = applyCorrections(&next, result.Message, tools)
 	if err := next.CompleteAssistantWithin(result, u.turnLimit()); err != nil {
 		// CompleteAssistant can deliberately pause at the call limit: the
 		// answer is kept with its calls answered as not run, so the person

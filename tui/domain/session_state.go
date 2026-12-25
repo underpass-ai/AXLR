@@ -3,6 +3,7 @@ package domain
 import (
 	"bytes"
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -79,6 +80,10 @@ type SessionState struct {
 	// none; kept beside the snapshot like Budget's stop, so every reader
 	// of the session says failed (issue #288).
 	LastingFailure string
+	// Corrections are the calls the model made by correcting a refused one,
+	// by the made call's id; kept beside the snapshot, whose transcript
+	// holds the made calls whole.
+	Corrections map[axlr.ToolCallID]CallCorrection
 }
 
 // RestoreSession validates transcript and activity together without executing work.
@@ -289,6 +294,7 @@ func cloneState(state SessionState) SessionState {
 		routing := state.Routing.Clone()
 		state.Routing = &routing
 	}
+	state.Corrections = maps.Clone(state.Corrections)
 	if len(state.MessageTimes) > len(state.Messages) {
 		state.MessageTimes = state.MessageTimes[:len(state.Messages)]
 	}

@@ -213,20 +213,26 @@ func (p ExecutionPolicy) AsksForEachWrite() bool { return p.level == PolicyActWi
 // rule names as a whole, one an allow list leaves out, a write under
 // observe, a command or an MCP tool the allow list does not vouch for
 // under propose. axlr_tools stays, and axlr_call_tool while an MCP tool
-// is offered.
+// is offered, and axlr_correct_call while a write or a command is.
 func (p ExecutionPolicy) OfferedTools(snapshot []AvailableTool) []AvailableTool {
-	plugins := false
+	plugins, acts := false, false
 	for _, tool := range snapshot {
-		if tool.Identity.Kind == ToolKindPlugin && p.offers(tool) {
-			plugins = true
-			break
+		if !p.offers(tool) {
+			continue
 		}
+		plugins = plugins || tool.Identity.Kind == ToolKindPlugin
+		acts = acts || isLocal(tool, "write", "edit", "exec")
 	}
 	out := make([]AvailableTool, 0, len(snapshot))
 	for _, tool := range snapshot {
 		switch {
 		case isHost(tool, HostOperationTools), isHost(tool, HostOperationCallTool):
 			if p.deniedByName(tool) || (isHost(tool, HostOperationCallTool) && !plugins) {
+				continue
+			}
+		case isHost(tool, HostOperationCorrectCall):
+			// It stands for the call it corrects, which is judged itself.
+			if p.deniedByName(tool) || !acts {
 				continue
 			}
 		case !p.offers(tool):

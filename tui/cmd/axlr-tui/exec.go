@@ -243,6 +243,7 @@ type execEvent struct {
 	Call        string                    `json:"call_id,omitempty"`
 	Arguments   json.RawMessage           `json:"arguments,omitempty"`
 	PluginTool  string                    `json:"plugin_tool,omitempty"`
+	Corrects    string                    `json:"corrects,omitempty"`
 	Decision    string                    `json:"decision,omitempty"`
 	Status      string                    `json:"status,omitempty"`
 	Reason      string                    `json:"reason,omitempty"`
@@ -372,7 +373,12 @@ func execLoop(ctx context.Context, first execStep, start application.StartTurnUs
 				write(execEvent{Type: "reasoning", Text: e.ReasoningText})
 			}
 		case application.EventToolActivity:
-			write(execToolEvent(e.Tool, session.ToolSnapshot()))
+			event := execToolEvent(e.Tool, session.ToolSnapshot())
+			if event.Type == "tool.requested" {
+				// The refused call this one was corrected from (issue #325).
+				event.Corrects = string(session.Corrections()[e.Tool.Call.ID].Of)
+			}
+			write(event)
 			if artifact, delivered := domain.ArtifactOf(session.ID(), e.Tool); delivered {
 				wire := contract.ExecutionArtifact(artifact)
 				write(execEvent{Type: "artifact", Session: string(session.ID()), Call: string(e.Tool.Call.ID), Artifact: &wire})

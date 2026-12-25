@@ -117,7 +117,7 @@ func TestHostDefinitionsRemainStableAndExcludePluginSchemas(t *testing.T) {
 	if !bytes.Equal(before, after) {
 		t.Fatal("plugin refresh broke fixed model schema bytes")
 	}
-	if len(ModelTools(snapshot)) != 10 || len(ModelTools(turnTools())) != 1 {
+	if len(ModelTools(snapshot)) != 11 || len(ModelTools(turnTools())) != 1 {
 		t.Fatal("fixed/legacy model projection")
 	}
 	definitions := HostTools()

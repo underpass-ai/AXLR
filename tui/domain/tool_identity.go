@@ -69,6 +69,10 @@ const (
 	// deliverables folder (a write); policy, mode and approval judge it as
 	// the one or the other.
 	HostOperationDeliver = "deliver"
+	// HostOperationCorrectCall corrects a refused call's arguments; the
+	// console turns it into the corrected call before it is judged, so the
+	// operation itself never runs.
+	HostOperationCorrectCall = "correct_call"
 )
 
 func NewLocalToolIdentity(operation string) (ToolIdentity, error) {
@@ -90,7 +94,7 @@ func (id ToolIdentity) Validate() error {
 			return errors.New("host identity cannot include plugin")
 		}
 		switch id.LocalOperation {
-		case HostOperationTools, HostOperationCallTool, HostOperationHistory, HostOperationSkill, HostOperationSession, HostOperationStepDone, HostOperationRequestRepair, HostOperationRepairStatus, HostOperationRequestImprovement, HostOperationJudge, HostOperationRemember, HostOperationRecall, HostOperationForgeTool, HostOperationRunTool, HostOperationRemoveTool, HostOperationLogs, HostOperationCatalog, HostOperationInstallTool, HostOperationPublishTool, HostOperationDeliver:
+		case HostOperationTools, HostOperationCallTool, HostOperationHistory, HostOperationSkill, HostOperationSession, HostOperationStepDone, HostOperationRequestRepair, HostOperationRepairStatus, HostOperationRequestImprovement, HostOperationJudge, HostOperationRemember, HostOperationRecall, HostOperationForgeTool, HostOperationRunTool, HostOperationRemoveTool, HostOperationLogs, HostOperationCatalog, HostOperationInstallTool, HostOperationPublishTool, HostOperationDeliver, HostOperationCorrectCall:
 			return nil
 		}
 	case ToolKindLocal:

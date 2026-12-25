@@ -108,7 +108,7 @@ func TestCompactStepOffersOnlyWhatTheStepNeeds(t *testing.T) {
 	if brief != "axlr_history,axlr_step_done,local_exec,local_read" || briefSchema != compactSteps["brief"].schema {
 		t.Fatalf("brief tools = %s schema=%s", brief, briefSchema)
 	}
-	if build, _ := names("build"); build != "axlr_history,axlr_step_done,local_edit,local_exec,local_read,local_write" {
+	if build, _ := names("build"); build != "axlr_correct_call,axlr_history,axlr_step_done,local_edit,local_exec,local_read,local_write" {
 		t.Fatalf("build tools = %s", build)
 	}
 	s := compactDeliverySession(t, "brief")
