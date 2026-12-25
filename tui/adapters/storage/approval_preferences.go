@@ -13,7 +13,7 @@ type ApprovalPreferences struct {
 	Allowed    []domain.ToolIdentity `json:"allowed"`
 	// AlwaysAsk names the destructive rules that keep a card under
 	// autonomy (domain.DestructiveRules); absent means every rule.
-	AlwaysAsk []string                   `json:"always_ask,omitempty"`
+	AlwaysAsk []string                   `json:"always_ask,omitzero"`
 	Extra     map[string]json.RawMessage `json:"-"`
 }
 

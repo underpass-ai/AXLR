@@ -101,7 +101,7 @@ func NewApprovalSettingsInUserSettings(store *UserSettingsStore, legacyPath stri
 func (s *ApprovalSettings) AlwaysAsk() []string {
 	if s.settings != nil {
 		if user, err := s.settings.Load(context.Background()); err == nil && user.Approvals != nil && user.Approvals.AlwaysAsk != nil {
-			return append([]string(nil), user.Approvals.AlwaysAsk...)
+			return append([]string{}, user.Approvals.AlwaysAsk...)
 		}
 	}
 	return domain.DestructiveRules()
