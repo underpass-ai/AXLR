@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -128,6 +129,42 @@ func TestACancelledTurnIsNotAFailedOperation(t *testing.T) {
 	}
 	if err := json.Unmarshal(history[len(history)-1].Payload, &payload); err != nil || payload.Result.Status != "interrupted" {
 		t.Fatalf("%s %v", history[len(history)-1].Payload, err)
+	}
+}
+
+// Whatever the loop said, an operation that ended with its turn finished
+// journals its end: a client waits for that event.
+func TestAnOperationAlwaysHasAnEnd(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ended domain.SessionStatus
+		err   error
+		want  string
+	}{
+		"said":               {domain.StatusComplete, nil, "turn.completed"},
+		"not said":           {"", nil, "turn.completed"},
+		"cancelled too late": {"", context.Canceled, "turn.completed"},
+		"failed afterwards":  {domain.StatusComplete, errors.New("disk full"), "operation.failed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _, _, _ := testServer(t)
+			session, err := domain.NewSession("0123456789abcdef0123456789abcdef", domain.Workspace(s.Config.Workspace), "test/model")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := session.BeginTurn("hi", nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := session.CompleteAssistant(root.CompletionResult{Message: root.Message{Role: root.RoleAssistant, Content: "hello"}}); err != nil {
+				t.Fatal(err)
+			}
+			id := string(session.ID())
+			s.registerOperation(id, func() {})
+			s.endOperation(id, "operation-1", tc.ended, tc.err, &session)
+			history, _, err := s.events.Read(id, 0)
+			if ends := terminalEvents(history); err != nil || len(ends) != 1 || ends[0] != tc.want || s.cancelOperation(id) {
+				t.Fatalf("%v %v", ends, err)
+			}
+		})
 	}
 }
 

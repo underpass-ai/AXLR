@@ -379,8 +379,9 @@ func (s *Server) runTurn(ctx context.Context, id, op, actor, request string, pro
 // endOperation journals the one event that ends an operation and lets the
 // session take the next, in one step: a client that reads the event can send
 // its next turn at once. Nothing touches s.operations for this session after
-// it, or the next operation would lose its entry. ended is the state the last turn stopped in and err
-// what the use case returned.
+// it, or the next operation would lose its entry. ended is the state the last
+// turn stopped in, the session's own when the loop did not say, and err what
+// the use case returned.
 //
 //   - operation.failed: the operation failed, whatever state it left the turn
 //     in; a budget's end is no failure, nor is a cancellation.
@@ -399,6 +400,8 @@ func (s *Server) endOperation(id, op string, ended domain.SessionStatus, err err
 		ended = domain.StatusInterrupted
 	case session.Status() == domain.StatusApproval && len(session.Pending()) > 0:
 		ended = domain.StatusApproval
+	case ended == "":
+		ended = session.Status()
 	}
 	kind := map[domain.SessionStatus]string{domain.StatusApproval: "approval.required", domain.StatusComplete: "turn.completed", domain.StatusInterrupted: "turn.interrupted"}[ended]
 	if kind == "" {
