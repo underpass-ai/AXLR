@@ -236,8 +236,11 @@ func (u ContinueTurnUseCase) Execute(ctx context.Context, session *domain.Sessio
 	projector := u.Context
 	if projector == nil {
 		budget := projectionBudget(u.Windows, *session)
-		if _, capped := u.capsContext(*session); capped {
-			budget = cappedBudget(budget)
+		if cap, capped := u.capsContext(*session); capped {
+			if u.LocalModel == nil || !u.LocalModel(model) {
+				cap = 0
+			}
+			budget = cappedBudget(budget, cap)
 		}
 		sized, err := NewModelContextProjector(budget)
 		if err != nil {
@@ -405,7 +408,8 @@ func (u ContinueTurnUseCase) Execute(ctx context.Context, session *domain.Sessio
 		}
 	}
 	if u.Diagnostics != nil {
-		_ = u.Diagnostics.Record(DiagnosticEvent{Stage: DiagnosticContextProjected, SpanID: CurrentDiagnosticSpan(contextCtx), Messages: len(req.Messages), Tools: len(req.Tools), OriginalMessages: projection.OriginalMessages, DroppedMessages: projection.DroppedMessages, OriginalBytes: projection.OriginalBytes, ProjectedBytes: projection.ProjectedBytes, ContextCutIndex: projection.CutIndex})
+		promptBudget, _ := u.capsContext(*session)
+		_ = u.Diagnostics.Record(DiagnosticEvent{Stage: DiagnosticContextProjected, SpanID: CurrentDiagnosticSpan(contextCtx), Messages: len(req.Messages), Tools: len(req.Tools), OriginalMessages: projection.OriginalMessages, DroppedMessages: projection.DroppedMessages, OriginalBytes: projection.OriginalBytes, ProjectedBytes: projection.ProjectedBytes, ContextCutIndex: projection.CutIndex, PromptBudgetTokens: promptBudget, ReservedTokens: u.reservedTokens(model, localCap)})
 	}
 	if err := req.Validate(); err != nil {
 		contextSpan.End(DiagnosticErrorInvalidState)
@@ -510,7 +514,7 @@ func (u ContinueTurnUseCase) Execute(ctx context.Context, session *domain.Sessio
 	u.sentLocalCut(ctx, *session, localCut, compaction)
 	result, meter, err := ask(req, route)
 	if localCap > 0 && fallsBack(ctx, err, meter, draft.Len()) {
-		if retryCap := localContextRetryCap(err, counted, localCap); retryCap > 0 {
+		if retryCap := localContextRetryCap(err, counted, localCap, u.servedContextCap(model)); retryCap > 0 {
 			// The server's own window sizes the launch's later requests,
 			// and its count of the refused request corrects the factor.
 			// The retry is sized by that count, not by the factor: under a

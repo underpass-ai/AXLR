@@ -27,6 +27,7 @@ func (c *Client) Stream(ctx context.Context, req domain.CompletionRequest, onTex
 	if err != nil {
 		return domain.CompletionResult{}, err
 	}
+	wire.MaxOutputTokens = c.maxOutputTokens
 	wire.Stream = true
 	body, err := json.Marshal(wire)
 	if err != nil {

@@ -19,6 +19,9 @@ type ClientConfig struct {
 	// Effort is the reasoning effort to ask for, such as "high"; empty
 	// leaves the model's default. Ignored when Thinking is false.
 	Effort string
+	// MaxOutputTokens limits every reply, its reasoning included; zero
+	// sends no limit.
+	MaxOutputTokens int
 	// StreamInactivityTimeout limits the wait for headers or the next SSE
 	// event. Zero uses the five-minute default.
 	StreamInactivityTimeout time.Duration

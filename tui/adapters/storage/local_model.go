@@ -46,6 +46,13 @@ type LocalModel struct {
 	// "high"; empty leaves the server's default. Two entries may name one
 	// model with different efforts.
 	Effort string `json:"effort,omitempty"`
+	// MaxOutputTokens limits a reply: it is sent with every request, and
+	// the window reserves it, with ContextMarginTokens for the difference
+	// between the console's token count and the server's (zero derives it
+	// from the window). Zero sends no limit and reserves a quarter of the
+	// window.
+	MaxOutputTokens     int `json:"max_output_tokens,omitempty"`
+	ContextMarginTokens int `json:"context_margin_tokens,omitempty"`
 }
 
 // Streams reports whether requests to this server are streamed (default).
@@ -109,6 +116,15 @@ func (m LocalModel) EndpointURL() string {
 	return m.ChatCompletionsURL()
 }
 
+// OutputReserve is what the entry's window keeps for the reply; the zero
+// reserve, a quarter of the window, without max_output_tokens.
+func (m LocalModel) OutputReserve() (domain.OutputReserve, error) {
+	if m.MaxOutputTokens == 0 {
+		return domain.OutputReserve{}, nil
+	}
+	return domain.NewOutputReserve(domain.ContextWindow(m.ContextTokens), m.MaxOutputTokens, m.ContextMarginTokens)
+}
+
 // StreamIdle and StreamMax are the stream limits with defaults applied.
 func (m LocalModel) StreamIdle() time.Duration {
 	if m.StreamIdleSeconds > 0 {
@@ -150,6 +166,15 @@ func (m LocalModel) validate() error {
 	}
 	if m.ContextTokens < domain.MinimumContextWindow || m.ContextTokens > maxContextTokens {
 		return fmt.Errorf("settings local_models %s context_tokens must be between %d and %d", m.ID, domain.MinimumContextWindow, maxContextTokens)
+	}
+	if m.MaxOutputTokens != 0 && m.MaxOutputTokens < domain.MinimumOutputTokens {
+		return fmt.Errorf("settings local_models %s max_output_tokens must be at least %d", m.ID, domain.MinimumOutputTokens)
+	}
+	if m.ContextMarginTokens < 0 || m.ContextMarginTokens > 0 && m.MaxOutputTokens == 0 {
+		return fmt.Errorf("settings local_models %s context_margin_tokens must be positive and needs max_output_tokens", m.ID)
+	}
+	if _, err := m.OutputReserve(); err != nil {
+		return fmt.Errorf("settings local_models %s max_output_tokens and context_margin_tokens must leave a quarter of context_tokens for the prompt", m.ID)
 	}
 	if m.Effort != "" {
 		if m.Protocol() != APIResponses {

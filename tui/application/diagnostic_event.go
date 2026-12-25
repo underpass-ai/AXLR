@@ -7,30 +7,35 @@ package application
 type DiagnosticEvent struct {
 	// Correlation is the execution's ids (docs/runtime-contract.md), set on
 	// every record of an execution that has them.
-	Correlation         *DiagnosticCorrelation `json:"correlation,omitempty"`
-	OriginalMessages    int                    `json:"original_messages,omitempty"`
-	DroppedMessages     int                    `json:"dropped_messages,omitempty"`
-	OriginalBytes       int                    `json:"original_bytes,omitempty"`
-	ProjectedBytes      int                    `json:"projected_bytes,omitempty"`
-	ContextCutIndex     int                    `json:"context_cut_index,omitempty"`
-	MessageBytes        int                    `json:"message_bytes,omitempty"`
-	ToolSchemaBytes     int                    `json:"tool_schema_bytes,omitempty"`
-	Endpoint            DiagnosticEndpoint     `json:"endpoint,omitempty"`
-	ToolOrdinal         int                    `json:"tool_ordinal,omitempty"`
-	PluginOrdinal       int                    `json:"plugin_ordinal,omitempty"`
-	Action              DiagnosticAction       `json:"action,omitempty"`
-	SpanID              uint64                 `json:"span_id,omitempty"`
-	ParentSpanID        uint64                 `json:"parent_span_id,omitempty"`
-	ElapsedMicroseconds int64                  `json:"elapsed_us,omitempty"`
-	RequestID           uint64                 `json:"request_id,omitempty"`
-	Messages            int                    `json:"messages,omitempty"`
-	Tools               int                    `json:"tools,omitempty"`
-	HTTPStatus          int                    `json:"http_status,omitempty"`
-	Stage               DiagnosticStage        `json:"stage"`
-	OperationID         uint64                 `json:"operation_id,omitempty"`
-	Chunks              int                    `json:"chunks,omitempty"`
-	Bytes               int                    `json:"bytes,omitempty"`
-	ElapsedMilliseconds int64                  `json:"elapsed_ms,omitempty"`
+	Correlation      *DiagnosticCorrelation `json:"correlation,omitempty"`
+	OriginalMessages int                    `json:"original_messages,omitempty"`
+	DroppedMessages  int                    `json:"dropped_messages,omitempty"`
+	OriginalBytes    int                    `json:"original_bytes,omitempty"`
+	ProjectedBytes   int                    `json:"projected_bytes,omitempty"`
+	ContextCutIndex  int                    `json:"context_cut_index,omitempty"`
+	// PromptBudgetTokens is the cap of the request's whole context and
+	// ReservedTokens what a local model's window keeps beyond it for the
+	// reply and the tokenizer margin.
+	PromptBudgetTokens  int                `json:"prompt_budget_tokens,omitempty"`
+	ReservedTokens      int                `json:"reserved_tokens,omitempty"`
+	MessageBytes        int                `json:"message_bytes,omitempty"`
+	ToolSchemaBytes     int                `json:"tool_schema_bytes,omitempty"`
+	Endpoint            DiagnosticEndpoint `json:"endpoint,omitempty"`
+	ToolOrdinal         int                `json:"tool_ordinal,omitempty"`
+	PluginOrdinal       int                `json:"plugin_ordinal,omitempty"`
+	Action              DiagnosticAction   `json:"action,omitempty"`
+	SpanID              uint64             `json:"span_id,omitempty"`
+	ParentSpanID        uint64             `json:"parent_span_id,omitempty"`
+	ElapsedMicroseconds int64              `json:"elapsed_us,omitempty"`
+	RequestID           uint64             `json:"request_id,omitempty"`
+	Messages            int                `json:"messages,omitempty"`
+	Tools               int                `json:"tools,omitempty"`
+	HTTPStatus          int                `json:"http_status,omitempty"`
+	Stage               DiagnosticStage    `json:"stage"`
+	OperationID         uint64             `json:"operation_id,omitempty"`
+	Chunks              int                `json:"chunks,omitempty"`
+	Bytes               int                `json:"bytes,omitempty"`
+	ElapsedMilliseconds int64              `json:"elapsed_ms,omitempty"`
 	// Token usage the provider reported for a request, with the prompt
 	// tokens it read from and wrote to its prompt cache, the completion
 	// tokens spent reasoning and the cost in dollars when reported.

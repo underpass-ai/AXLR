@@ -291,7 +291,7 @@ func resumedTurnKeepsTheLatest(t *testing.T, reads, pageBytes int) {
 		t.Fatal(err)
 	}
 	windows := windowsFunc(func(root.ModelID) domain.ContextWindow { return domain.ContextWindow(cap / 3 * 4) })
-	projector, err := NewModelContextProjector(cappedBudget(windows.ContextBudget("test/model")))
+	projector, err := NewModelContextProjector(cappedBudget(windows.ContextBudget("test/model"), cap))
 	if err != nil {
 		t.Fatal(err)
 	}
