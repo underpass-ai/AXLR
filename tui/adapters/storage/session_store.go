@@ -376,16 +376,17 @@ func (s *SessionStore) releaseLock(id domain.SessionID, lock *sessionLock) error
 		if s.OnDiscard != nil {
 			s.OnDiscard(id)
 		}
-		_ = os.Remove(s.timesPath(id))
-		_ = os.Remove(s.modePath(id))
-		_ = os.Remove(s.ceremonyPath(id))
-		_ = os.Remove(s.instancePath(id))
-		_ = os.Remove(s.consolePath(id))
-		_ = os.Remove(s.policyPath(id))
-		_ = os.Remove(s.usagePath(id))
+		for _, path := range s.sidecars(id) {
+			_ = os.Remove(path)
+		}
 		_ = os.Remove(filepath.Join(s.dir, string(id)+".lock"))
 	}
 	return errors.Join(errs...)
+}
+
+// sidecars are the files a session keeps beside its own.
+func (s *SessionStore) sidecars(id domain.SessionID) []string {
+	return []string{s.timesPath(id), s.modePath(id), s.ceremonyPath(id), s.instancePath(id), s.consolePath(id), s.policyPath(id), s.executionPath(id), s.usagePath(id), s.receiptPath(id)}
 }
 
 func (s *SessionStore) isEmpty(id domain.SessionID) bool {

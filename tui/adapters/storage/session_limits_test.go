@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -139,5 +140,21 @@ func TestAnEmptyAlwaysAskIsKept(t *testing.T) {
 	}
 	if rules := settings.AlwaysAsk(); !slices.Equal(rules, domain.DestructiveRules()) {
 		t.Fatalf("absent means every rule, got %v", rules)
+	}
+}
+
+// An empty session leaves no file behind, whatever was kept beside it.
+func TestAnEmptySessionLeavesNoFile(t *testing.T) {
+	store, dir := openStore(t)
+	empty := fixture(t)
+	must(t, store.Save(context.Background(), empty))
+	for _, path := range store.sidecars(empty.ID()) {
+		must(t, os.WriteFile(path, []byte("{}"), 0o600))
+	}
+	must(t, store.Close())
+	left, err := filepath.Glob(filepath.Join(dir, string(empty.ID())+"*"))
+	must(t, err)
+	if len(left) != 0 {
+		t.Fatalf("left %v", left)
 	}
 }
