@@ -34,6 +34,11 @@ type SessionStore struct {
 	// received a message, so what the console kept about it elsewhere (its
 	// label) goes too.
 	OnDiscard func(domain.SessionID)
+	// KeepEmpty keeps the sessions that never received a message, which the
+	// console discards when it lets them go. The service sets it: until 25
+	// December 2026 a session it had answered 201 for was gone after a
+	// restart.
+	KeepEmpty bool
 }
 
 var _ application.SessionStorePort = (*SessionStore)(nil)
@@ -198,10 +203,30 @@ func (s *SessionStore) Load(ctx context.Context, id domain.SessionID) (domain.Se
 	if e := s.check(ctx); e != nil {
 		return domain.Session{}, e
 	}
+	claimed := s.locks[id] == nil
+	if claimed {
+		// Only a saved session has a lock to take. Until 25 December 2026
+		// loading an unknown ID left its lock file and an open descriptor.
+		if _, e := domain.NewSessionID(string(id)); e != nil {
+			return domain.Session{}, e
+		}
+		if _, e := os.Lstat(filepath.Join(s.dir, string(id)+".json")); e != nil {
+			return domain.Session{}, e
+		}
+	}
 	if e := s.claim(id); e != nil {
 		return domain.Session{}, e
 	}
-	return s.read(id)
+	session, e := s.read(id)
+	if claimed && errors.Is(e, os.ErrNotExist) {
+		// Deleted by its holder between the look and the lock.
+		if _, gone := os.Lstat(filepath.Join(s.dir, string(id)+".json")); errors.Is(gone, os.ErrNotExist) {
+			lock := s.locks[id]
+			delete(s.locks, id)
+			return domain.Session{}, errors.Join(e, lock.close())
+		}
+	}
+	return session, e
 }
 func (s *SessionStore) read(id domain.SessionID) (domain.Session, error) {
 	file, e := openNoFollow(filepath.Join(s.dir, string(id)+".json"), os.O_RDONLY, 0)
@@ -395,7 +420,7 @@ func (s *SessionStore) Close() error {
 // two empty sessions were left behind that way).
 func (s *SessionStore) releaseLock(id domain.SessionID, lock *sessionLock) error {
 	var errs []error
-	empty := s.isEmpty(id)
+	empty := !s.KeepEmpty && s.isEmpty(id)
 	if empty {
 		if err := os.Remove(filepath.Join(s.dir, string(id)+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
