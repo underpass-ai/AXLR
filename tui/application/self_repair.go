@@ -333,6 +333,10 @@ func (r *SelfRepair) start(ctx context.Context, state domain.SessionState, recor
 	if err := child.SetMode(mode); err != nil {
 		return r.fail(ctx, record, err)
 	}
+	// It works for the session that asked: under the same execution.
+	if err := child.Inherit(domain.ExecutionLimits{Policy: state.Policy, Sandbox: state.Sandbox, Skills: state.Skills, Routing: state.Routing, Correlation: state.Correlation, Budget: state.Budget}); err != nil {
+		return r.fail(ctx, record, err)
+	}
 	if err := r.Store.Save(ctx, child); err != nil {
 		return r.fail(ctx, record, fmt.Errorf("save the %s session: %w", kind, err))
 	}

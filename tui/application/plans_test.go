@@ -512,3 +512,47 @@ func (b *staleErrorBench) Begin(ctx context.Context, s *domain.Session, prompt r
 	b.plans.records[0].Error = "the console that ran it stopped; start it again from /plan"
 	return b.scriptedBench.Begin(ctx, s, prompt, emit)
 }
+
+// limitsBench keeps the policy and budget each worker runs under and has it
+// ask the model once.
+type limitsBench struct {
+	scriptedBench
+	usage   usageLedgers
+	carried []int
+	modes   []domain.PolicyLevel
+}
+
+func (b *limitsBench) BeginTask(ctx context.Context, s *domain.Session, plan domain.PlanRecord, task domain.PlanTask) error {
+	policy, _ := s.Policy()
+	account, _ := s.Budget()
+	b.modes, b.carried = append(b.modes, policy.Level()), append(b.carried, account.Carried.Requests)
+	_, _ = b.usage.UpdateUsage(ctx, s.ID(), func(l *domain.UsageLedger) { l.Requests += 3 })
+	return b.scriptedBench.BeginTask(ctx, s, plan, task)
+}
+
+// A plan's workers run under what the execution that asked for it runs
+// under, and share its budget (25 December 2026: they had neither).
+func TestPlanWorkersRunUnderTheExecutionsLimits(t *testing.T) {
+	policy, err := domain.NewExecutionPolicy(domain.PolicyObserve, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	budget, _ := domain.NewExecutionBudget(900, 20, 60, 0.5)
+	plans := &memoryPlans{}
+	_ = plans.Save(context.Background(), domain.PlanRecord{ID: "p", Session: "s", Workspace: domain.Workspace(t.TempDir()), Worker: "local/gemma", Status: domain.PlanReady, Waves: 1, Tasks: []domain.PlanTask{
+		{ID: "a", Wave: 1, Status: domain.TaskPending}, {ID: "b", Wave: 1, Status: domain.TaskPending},
+	}, Limits: domain.ExecutionLimits{Policy: &policy, Budget: &domain.ExecutionAccount{Budget: budget, StartedAt: time.Now(), Carried: domain.ExecutionSpend{Requests: 2}}}})
+	bench := &limitsBench{scriptedBench: scriptedBench{plans: plans, outcome: map[string]domain.TaskStatus{"a": domain.TaskDone, "b": domain.TaskDone}}, usage: usageLedgers{}}
+	runner := &PlanRunner{Plans: plans, Store: &memoryStore{}, Workbench: benchPort{bench}, Usage: bench.usage, RunToken: "t"}
+	if err := runner.Start(context.Background(), "p"); err != nil {
+		t.Fatal(err)
+	}
+	runner.Wait()
+	runner.Close()
+	if !slices.Equal(bench.modes, []domain.PolicyLevel{domain.PolicyObserve, domain.PolicyObserve}) || !slices.Equal(bench.carried, []int{2, 5}) {
+		t.Fatalf("modes %v carried %v", bench.modes, bench.carried)
+	}
+	if spent := plans.records[0].Limits.Budget.Carried.Requests; spent != 8 {
+		t.Fatalf("the plan's budget carries %d requests", spent)
+	}
+}

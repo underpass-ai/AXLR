@@ -111,6 +111,11 @@ func (u StartTurnUseCase) Execute(ctx context.Context, session *domain.Session, 
 			prompt = root.Text(string(prompt) + "\n\n" + planBriefNote)
 		}
 	}
+	// A session that continues another past the context cap says once what
+	// that one did for this request.
+	if note := next.TakeHandoff(); note != "" {
+		prompt = root.Text(string(prompt) + "\n\n" + note)
+	}
 	// The workspace's memory, recalled by the console, rides the first
 	// prompt (and a prompt that changes topic) as a console note.
 	if note := u.Continue.Session.Recall(ctx, &next, person); note != "" {

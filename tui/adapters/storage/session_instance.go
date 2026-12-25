@@ -54,6 +54,10 @@ type sessionInstance struct {
 	Predecessor  string   `json:"predecessor,omitempty"`
 	// Settled are the memories Jev settled per turn, for /undo.
 	Settled []sessionSettled `json:"settled,omitempty"`
+	// Handoff and Continuations travel to the session that continues a
+	// request past the context cap.
+	Handoff       string `json:"handoff,omitempty"`
+	Continuations int    `json:"continuations,omitempty"`
 }
 
 // sessionSettled is one settled memory: the turn's prompt index and the
@@ -82,7 +86,7 @@ func (s *SessionStore) readInstance(id domain.SessionID) *domain.SessionInstance
 	if json.NewDecoder(bytes.NewReader(data)).Decode(&record) != nil || record.Version != sessionInstanceVersion {
 		return nil
 	}
-	instance := domain.SessionInstance{Instance: record.Instance, Turns: record.Turns, Fence: record.Fence, TurnIndex: record.TurnIndex, ClaimRequests: record.ClaimRequests, ClaimCost: record.ClaimCost, Closed: record.Closed, LastRecord: record.LastRecord, Unavailable: record.Unavailable, Pending: record.Pending, Recalled: record.Recalled, OperationID: record.OperationID, ClaimAttempt: record.ClaimAttempt, ClaimedAt: parseInstant(record.ClaimedAt), LeaseMS: record.LeaseMS, Reported: parseInstant(record.ReportedAt), Reports: record.Reports, ClaimIncarnation: record.Incarnation, RecalledMemories: record.Recalled2, Predecessor: domain.SessionID(record.Predecessor)}
+	instance := domain.SessionInstance{Instance: record.Instance, Turns: record.Turns, Fence: record.Fence, TurnIndex: record.TurnIndex, ClaimRequests: record.ClaimRequests, ClaimCost: record.ClaimCost, Closed: record.Closed, LastRecord: record.LastRecord, Unavailable: record.Unavailable, Pending: record.Pending, Recalled: record.Recalled, OperationID: record.OperationID, ClaimAttempt: record.ClaimAttempt, ClaimedAt: parseInstant(record.ClaimedAt), LeaseMS: record.LeaseMS, Reported: parseInstant(record.ReportedAt), Reports: record.Reports, ClaimIncarnation: record.Incarnation, RecalledMemories: record.Recalled2, Predecessor: domain.SessionID(record.Predecessor), Handoff: record.Handoff, Continuations: record.Continuations}
 	for _, settled := range record.Settled {
 		instance.Settled = append(instance.Settled, domain.SettledMemory{PromptIndex: settled.PromptIndex, Ref: settled.Ref})
 	}
@@ -99,7 +103,7 @@ func (s *SessionStore) writeInstance(id domain.SessionID, instance *domain.Sessi
 		}
 		return nil
 	}
-	data, err := fitInstance(sessionInstance{Version: sessionInstanceVersion, Instance: instance.Instance, Turns: instance.Turns, Fence: instance.Fence, TurnIndex: instance.TurnIndex, ClaimRequests: instance.ClaimRequests, ClaimCost: instance.ClaimCost, Closed: instance.Closed, LastRecord: instance.LastRecord, Unavailable: instance.Unavailable, Pending: instance.Pending, Recalled: instance.Recalled, OperationID: instance.OperationID, ClaimAttempt: instance.ClaimAttempt, ClaimedAt: formatInstant(instance.ClaimedAt), LeaseMS: instance.LeaseMS, ReportedAt: formatInstant(instance.Reported), Reports: instance.Reports, Incarnation: instance.ClaimIncarnation, Recalled2: instance.RecalledMemories, Predecessor: string(instance.Predecessor), Settled: settledRecords(instance.Settled)})
+	data, err := fitInstance(sessionInstance{Version: sessionInstanceVersion, Instance: instance.Instance, Turns: instance.Turns, Fence: instance.Fence, TurnIndex: instance.TurnIndex, ClaimRequests: instance.ClaimRequests, ClaimCost: instance.ClaimCost, Closed: instance.Closed, LastRecord: instance.LastRecord, Unavailable: instance.Unavailable, Pending: instance.Pending, Recalled: instance.Recalled, OperationID: instance.OperationID, ClaimAttempt: instance.ClaimAttempt, ClaimedAt: formatInstant(instance.ClaimedAt), LeaseMS: instance.LeaseMS, ReportedAt: formatInstant(instance.Reported), Reports: instance.Reports, Incarnation: instance.ClaimIncarnation, Recalled2: instance.RecalledMemories, Predecessor: string(instance.Predecessor), Handoff: instance.Handoff, Continuations: instance.Continuations, Settled: settledRecords(instance.Settled)})
 	if err != nil {
 		return err
 	}

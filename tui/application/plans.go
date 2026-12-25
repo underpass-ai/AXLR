@@ -51,8 +51,10 @@ type PlanRunner struct {
 	// takes every other launch for stopped.
 	Liveness RunLivenessPort
 	Lifetime context.Context
-	Now      func() time.Time
-	NewID    func() (domain.SessionID, error)
+	// Usage gives what each worker spent of the execution's budget.
+	Usage SessionUsagePort
+	Now   func() time.Time
+	NewID func() (domain.SessionID, error)
 
 	mu      sync.Mutex
 	running map[string]context.CancelFunc
@@ -400,10 +402,7 @@ func (r *PlanRunner) runTask(ctx context.Context, workbench PlanWorkbench, planI
 		fail(err.Error())
 		return
 	}
-	child, err := domain.NewSession(id, record.Workspace, root.ModelID(record.Worker))
-	if err == nil {
-		err = child.SetMode(domain.ModeTask)
-	}
+	child, err := newPlanWorker(id, record)
 	if err != nil {
 		fail(err.Error())
 		return
@@ -470,6 +469,7 @@ func (r *PlanRunner) runTask(ctx context.Context, workbench PlanWorkbench, planI
 		return
 	}
 	stored = true
+	defer func() { r.carryBudget(ctx, planID, child) }()
 	err = workbench.Begin(ctx, &child, TaskPrompt(record, *task), nil)
 	retries := 0
 	for {
@@ -516,6 +516,32 @@ func (r *PlanRunner) runTask(ctx context.Context, workbench PlanWorkbench, planI
 	}
 }
 
+// newPlanWorker is a fresh session for one of the plan's tasks. It runs
+// under what the execution that asked for the plan runs under: until 25
+// December 2026 a worker had no policy, sandbox, routing or budget, so a
+// plan did what its execution could not.
+func newPlanWorker(id domain.SessionID, plan domain.PlanRecord) (domain.Session, error) {
+	child, err := domain.NewSession(id, plan.Workspace, root.ModelID(plan.Worker))
+	if err == nil {
+		err = child.SetMode(domain.ModeTask)
+	}
+	if err == nil {
+		err = child.Inherit(plan.Limits)
+	}
+	return child, err
+}
+
+// carryBudget adds what a worker spent to the plan's budget, so the next
+// one gets what is left of it.
+func (r *PlanRunner) carryBudget(ctx context.Context, planID string, child domain.Session) {
+	if _, has := child.Budget(); !has {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	limits := executionLimits(ctx, r.Usage, child, r.now())
+	r.update(ctx, planID, func(p *domain.PlanRecord) { p.Limits.Budget = limits.Budget })
+}
+
 var noteLine = regexp.MustCompile(`(?m)^NOTE ([a-z0-9-]+|all):\s*(.+)$`)
 
 // reconciler runs each affected task's fresh worker with its sync packet and
@@ -532,10 +558,7 @@ func (r *PlanRunner) reconciler(ctx context.Context, workbench PlanWorkbench, pl
 			if err != nil {
 				return responses, err
 			}
-			child, err := domain.NewSession(id, plan.Workspace, root.ModelID(plan.Worker))
-			if err == nil {
-				err = child.SetMode(domain.ModeTask)
-			}
+			child, err := newPlanWorker(id, plan)
 			if err != nil {
 				return responses, err
 			}
@@ -553,6 +576,7 @@ func (r *PlanRunner) reconciler(ctx context.Context, workbench PlanWorkbench, pl
 					response.Notes = append(response.Notes, match[1]+": "+bounded(match[2], maxTaskNoteText))
 				}
 			}
+			r.carryBudget(ctx, planID, child)
 			after := scopeSnapshot(ctx, workbench, task)
 			for _, p := range task.Scope {
 				if before[p] != after[p] {

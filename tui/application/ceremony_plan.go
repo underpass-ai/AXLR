@@ -728,6 +728,7 @@ func (d *CeremonyDriver) finishPlan(ctx context.Context, s domain.Session, run d
 		return "not recorded: " + bounded(err.Error(), 300)
 	}
 	record.Status, record.Instance, record.Updated = status, run.Instance, d.now()
+	record.Limits = executionLimits(ctx, d.Usage, s, d.now())
 	if record.Decision == "" {
 		record.Decision = run.Plan.Decided
 	}

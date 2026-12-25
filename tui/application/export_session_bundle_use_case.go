@@ -21,8 +21,11 @@ type ExportSessionBundleUseCase struct {
 	// Sessions loads another session than the open one; nil exports only
 	// the open one.
 	Sessions SessionLister
-	Host     string
-	Now      func() time.Time
+	// Usage gives what the session spent of its budget; nil exports the
+	// calls it ran alone.
+	Usage SessionUsagePort
+	Host  string
+	Now   func() time.Time
 }
 
 // Execute exports the open session, or the saved one id names, and
@@ -45,7 +48,7 @@ func (u ExportSessionBundleUseCase) Execute(ctx context.Context, open domain.Ses
 	}
 	state := session.Export()
 	if state.ID == "" || len(state.Messages) == 0 {
-		return "", errors.New("the session has nothing to export yet")
+		return "", errNothingToExport
 	}
 	now := time.Now()
 	if u.Now != nil {
@@ -57,6 +60,13 @@ func (u ExportSessionBundleUseCase) Execute(ctx context.Context, open domain.Ses
 			meta.Title, meta.About = string(labels[state.ID].Title), labels[state.ID].About
 		}
 	}
+	var ledger domain.UsageLedger
+	if u.Usage != nil {
+		if ledger, _ = u.Usage.LoadUsage(ctx, state.ID); ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+	}
+	session.CarryBudget(ledger, now)
 	data, err := u.Codec.Encode(session, meta)
 	if err != nil {
 		return "", err

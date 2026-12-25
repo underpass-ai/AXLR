@@ -53,6 +53,10 @@ func (s *SessionStore) readPolicy(id domain.SessionID) (*domain.ExecutionPolicy,
 	if err := decoder.Decode(&record); err != nil || record.Version != sessionPolicyVersion {
 		return nil, errors.New("the session's policy file is not one this console reads")
 	}
+	return record.domain()
+}
+
+func (record sessionPolicy) domain() (*domain.ExecutionPolicy, error) {
 	policy, err := contract.DomainExecutionPolicy(record.Policy)
 	if err != nil {
 		return nil, fmt.Errorf("the session's policy is invalid: %w", err)
@@ -67,9 +71,13 @@ func (s *SessionStore) writePolicy(id domain.SessionID, policy *domain.Execution
 		}
 		return nil
 	}
-	data, err := json.Marshal(sessionPolicy{Version: sessionPolicyVersion, Policy: contract.ExecutionPolicy(*policy)})
+	data, err := json.Marshal(policyRecord(*policy))
 	if err != nil {
 		return err
 	}
 	return s.writeSidecar(".policy-*", s.policyPath(id), data)
+}
+
+func policyRecord(policy domain.ExecutionPolicy) sessionPolicy {
+	return sessionPolicy{Version: sessionPolicyVersion, Policy: contract.ExecutionPolicy(policy)}
 }

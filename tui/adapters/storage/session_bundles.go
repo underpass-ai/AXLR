@@ -19,7 +19,11 @@ import (
 // bound to the origin's MADE; the instance travels for its successor to
 // name it as predecessor.
 const (
-	sessionBundleVersion  = 1
+	sessionBundleVersion = 1
+	// limitedBundleVersion marks a bundle whose session runs under a
+	// policy, sandbox, routing, budget, skills or correlation: a console
+	// that would drop them, and run it without, refuses the version.
+	limitedBundleVersion  = 2
 	maxSessionBundleBytes = 64 << 20
 )
 
@@ -44,10 +48,18 @@ func (SessionBundles) Encode(session domain.Session, meta application.SessionBun
 		}
 	}
 	if instance := state.Instance; instance != nil {
-		bundle.Instance = &sessionInstance{Version: sessionInstanceVersion, Instance: instance.Instance, Turns: instance.Turns, Fence: instance.Fence, TurnIndex: instance.TurnIndex, ClaimRequests: instance.ClaimRequests, ClaimCost: instance.ClaimCost, Closed: instance.Closed, LastRecord: instance.LastRecord, Unavailable: instance.Unavailable, Pending: instance.Pending, Recalled: instance.Recalled, OperationID: instance.OperationID, ClaimAttempt: instance.ClaimAttempt, ClaimedAt: formatInstant(instance.ClaimedAt), LeaseMS: instance.LeaseMS, ReportedAt: formatInstant(instance.Reported), Reports: instance.Reports, Incarnation: instance.ClaimIncarnation, Recalled2: instance.RecalledMemories, Predecessor: string(instance.Predecessor)}
+		bundle.Instance = &sessionInstance{Version: sessionInstanceVersion, Instance: instance.Instance, Turns: instance.Turns, Fence: instance.Fence, TurnIndex: instance.TurnIndex, ClaimRequests: instance.ClaimRequests, ClaimCost: instance.ClaimCost, Closed: instance.Closed, LastRecord: instance.LastRecord, Unavailable: instance.Unavailable, Pending: instance.Pending, Recalled: instance.Recalled, OperationID: instance.OperationID, ClaimAttempt: instance.ClaimAttempt, ClaimedAt: formatInstant(instance.ClaimedAt), LeaseMS: instance.LeaseMS, ReportedAt: formatInstant(instance.Reported), Reports: instance.Reports, Incarnation: instance.ClaimIncarnation, Recalled2: instance.RecalledMemories, Predecessor: string(instance.Predecessor), Handoff: instance.Handoff, Continuations: instance.Continuations}
 	}
 	if notes := notesOf(state); !notes.empty() {
-		bundle.Console = &sessionConsole{Version: sessionConsoleVersion, StoppedCeremony: notes.StoppedCeremony, ChosenCeremony: notes.Chosen.Definition, ChosenVersion: notes.Chosen.Version, Lines: encodeConsoleLines(notes.Lines), Corrections: encodeCorrections(notes.Corrections)}
+		record := consoleRecord(notes)
+		bundle.Console = &record
+	}
+	if state.Policy != nil {
+		record := policyRecord(*state.Policy)
+		bundle.Version, bundle.Policy = limitedBundleVersion, &record
+	}
+	if record, some := executionRecord(executionOf(state)); some {
+		bundle.Version, bundle.Execution = limitedBundleVersion, &record
 	}
 	// Arguments keep their bytes (<, > and &) as the store keeps them.
 	var out bytes.Buffer
@@ -74,7 +86,7 @@ func (SessionBundles) Decode(data []byte) (domain.Session, application.SessionBu
 	if err := decoder.Decode(new(any)); err != io.EOF {
 		return domain.Session{}, application.SessionBundleMeta{}, errors.New("trailing bundle data")
 	}
-	if bundle.Version != sessionBundleVersion {
+	if bundle.Version != sessionBundleVersion && bundle.Version != limitedBundleVersion {
 		return domain.Session{}, application.SessionBundleMeta{}, fmt.Errorf("unsupported session bundle version %d", bundle.Version)
 	}
 	meta := application.SessionBundleMeta{Host: bundle.Host, Title: bundle.Title, About: bundle.About}
@@ -97,7 +109,7 @@ func (SessionBundles) Decode(data []byte) (domain.Session, application.SessionBu
 	}
 	var instance *domain.SessionInstance
 	if record := bundle.Instance; record != nil && !contextOnly(record) {
-		decoded := domain.SessionInstance{Instance: record.Instance, Turns: record.Turns, Fence: record.Fence, TurnIndex: record.TurnIndex, ClaimRequests: record.ClaimRequests, ClaimCost: record.ClaimCost, Closed: record.Closed, LastRecord: record.LastRecord, Unavailable: record.Unavailable, Pending: record.Pending, Recalled: record.Recalled, OperationID: record.OperationID, ClaimAttempt: record.ClaimAttempt, ClaimedAt: parseInstant(record.ClaimedAt), LeaseMS: record.LeaseMS, Reported: parseInstant(record.ReportedAt), Reports: record.Reports, ClaimIncarnation: record.Incarnation, RecalledMemories: record.Recalled2, Predecessor: domain.SessionID(record.Predecessor)}
+		decoded := domain.SessionInstance{Instance: record.Instance, Turns: record.Turns, Fence: record.Fence, TurnIndex: record.TurnIndex, ClaimRequests: record.ClaimRequests, ClaimCost: record.ClaimCost, Closed: record.Closed, LastRecord: record.LastRecord, Unavailable: record.Unavailable, Pending: record.Pending, Recalled: record.Recalled, OperationID: record.OperationID, ClaimAttempt: record.ClaimAttempt, ClaimedAt: parseInstant(record.ClaimedAt), LeaseMS: record.LeaseMS, Reported: parseInstant(record.ReportedAt), Reports: record.Reports, ClaimIncarnation: record.Incarnation, RecalledMemories: record.Recalled2, Predecessor: domain.SessionID(record.Predecessor), Handoff: record.Handoff, Continuations: record.Continuations}
 		if err := decoded.Validate(); err != nil {
 			return domain.Session{}, meta, fmt.Errorf("session instance: %w", err)
 		}
@@ -105,10 +117,28 @@ func (SessionBundles) Decode(data []byte) (domain.Session, application.SessionBu
 	}
 	notes := consoleNotes{}
 	if console := bundle.Console; console != nil {
-		notes = consoleNotes{StoppedCeremony: console.StoppedCeremony, Chosen: domain.CeremonyChoice{Definition: console.ChosenCeremony, Version: console.ChosenVersion}, Lines: decodeConsoleLines(console.Lines), Corrections: decodeCorrections(console.Corrections)}
+		notes = console.notes()
 	}
 	session, err := restoreSnapshot(bundle.Snapshot, false, times, domain.WorkMode(bundle.Mode), nil, instance, notes)
-	return session, meta, err
+	if err != nil {
+		return session, meta, err
+	}
+	var policy *domain.ExecutionPolicy
+	if bundle.Policy != nil {
+		if policy, err = bundle.Policy.domain(); err != nil {
+			return domain.Session{}, meta, err
+		}
+	}
+	var parts executionParts
+	if bundle.Execution != nil {
+		if parts, err = bundle.Execution.parts(); err != nil {
+			return domain.Session{}, meta, err
+		}
+	}
+	if err := parts.apply(&session, policy); err != nil {
+		return domain.Session{}, meta, err
+	}
+	return session, meta, nil
 }
 
 // contextOnly reports an instance written before KMP 1.0 that held only

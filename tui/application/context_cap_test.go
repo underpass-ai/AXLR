@@ -228,3 +228,138 @@ func TestReasoningOfTheNativeAdaptersIsCounted(t *testing.T) {
 		t.Fatalf("OpenAI reasoning counted as %d tokens", got)
 	}
 }
+
+// work puts one step on a session's running turn: a call and its result.
+func work(t *testing.T, s *domain.Session, id root.ToolCallID, result root.Text) {
+	t.Helper()
+	if err := s.CompleteAssistant(assistant("miro "+root.Text(id), call(id, "read"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordToolOutcome(id, domain.DecisionApprove, domain.ToolOutcome{Content: result}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A run of one prompt that works its way to the cap continues too, with
+// everything the person asked in it and what it did (25 December 2026: it
+// failed with "the prompt alone would reach…", and a steered run went on
+// with the last message alone).
+func TestALongFirstTurnContinuesWithTheWholeRequest(t *testing.T) {
+	s := turnSession(t)
+	if err := s.BeginTurn("busca PERA\n\n[AXLR] nota de la consola", turnTools()); err != nil {
+		t.Fatal(err)
+	}
+	work(t, &s, "c1", root.Text(strings.Repeat("x", 400)))
+	if err := s.Steer("y también MANZANA"); err != nil {
+		t.Fatal(err)
+	}
+	work(t, &s, "c2", root.Text(strings.Repeat("y", 400)))
+	successor := &successorStub{}
+	u := ContinueTurnUseCase{Store: &memoryStore{}, Tokens: &byteCounter{}, ContextCap: func(root.ModelID) int { return 50 }, Successor: successor, Models: streamFunc(func(context.Context, root.CompletionRequest, func(root.Text) error) (root.CompletionResult, error) {
+		t.Fatal("asked past the cap")
+		return root.CompletionResult{}, nil
+	})}
+	capped, ok := IsContextCap(u.Execute(context.Background(), &s, func(Event) error { return nil }))
+	if !ok || capped.Prompt != "busca PERA\n\ny también MANZANA" {
+		t.Fatalf("%v %+v", ok, capped)
+	}
+	if note := ContinuedNote(s); !strings.Contains(note, string(s.ID())) || !strings.Contains(note, "miro c2") || !strings.HasPrefix(note, "[AXLR]") || len(note) > domain.MaxHandoffBytes {
+		t.Fatalf("note %q", note)
+	}
+	if Continuations(s) != 1 {
+		t.Fatalf("continuations %d", Continuations(s))
+	}
+}
+
+// A request that reaches the cap in every session stops: the console and
+// the service follow each successor, and nothing else would end it.
+func TestAContinuedRequestStopsAfterItsLastSession(t *testing.T) {
+	run := func(continuations int, earlier bool) error {
+		s := turnSession(t)
+		if earlier {
+			if err := s.BeginTurn("antes", turnTools()); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.CompleteAssistant(assistant("hecho")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.SetInstance(domain.SessionInstance{Predecessor: "fedcba9876543210fedcba9876543210", Continuations: continuations}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.BeginTurn("sigue", turnTools()); err != nil {
+			t.Fatal(err)
+		}
+		work(t, &s, "c1", root.Text(strings.Repeat("x", 400)))
+		u := ContinueTurnUseCase{Store: &memoryStore{}, Tokens: &byteCounter{}, ContextCap: func(root.ModelID) int { return 50 }, Successor: &successorStub{}, Models: streamFunc(nil)}
+		return u.Execute(context.Background(), &s, func(Event) error { return nil })
+	}
+	if _, ok := IsContextCap(run(domain.MaxContinuations-1, false)); !ok {
+		t.Fatal("the last allowed session was refused")
+	}
+	if err := run(domain.MaxContinuations, false); err == nil || !strings.Contains(err.Error(), "sessions in a row") {
+		t.Fatalf("%v", err)
+	}
+	if _, ok := IsContextCap(run(domain.MaxContinuations, true)); !ok {
+		t.Fatal("a new request in the same session starts its own count")
+	}
+}
+
+// With nothing done yet, the note gives the exchange before the request;
+// the successor's first prompt carries it once.
+func TestTheHandoffRidesTheFirstPromptOnce(t *testing.T) {
+	s := turnSession(t)
+	if err := s.BeginTurn("elige un nombre", turnTools()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CompleteAssistant(assistant("Se llama Lince.")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.BeginTurn("úsalo", turnTools()); err != nil {
+		t.Fatal(err)
+	}
+	note := ContinuedNote(s)
+	if !strings.Contains(note, "elige un nombre") || !strings.Contains(note, "Se llama Lince.") || !strings.Contains(note, "Nothing had been done") {
+		t.Fatalf("note %q", note)
+	}
+	next, err := domain.NewSession("fedcba9876543210fedcba9876543210", domain.Workspace(t.TempDir()), "test/model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := next.SetInstance(domain.SessionInstance{Predecessor: s.ID(), Handoff: note, Continuations: 1}); err != nil {
+		t.Fatal(err)
+	}
+	start := StartTurnUseCase{Catalog: &catalogStub{}, Store: &memoryStore{}, Continue: ContinueTurnUseCase{Store: &memoryStore{}, Models: streamFunc(func(context.Context, root.CompletionRequest, func(root.Text) error) (root.CompletionResult, error) {
+		return assistant("vale"), nil
+	})}}
+	for range 2 {
+		if err := start.Execute(context.Background(), &next, "úsalo", func(Event) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	told := 0
+	for _, message := range next.Messages() {
+		if strings.Contains(string(message.Content), "Se llama Lince.") {
+			told++
+		}
+	}
+	if told != 1 || PersonTyped(string(next.Messages()[0].Content)) != "úsalo" {
+		t.Fatalf("told %d times: %+v", told, next.Messages())
+	}
+	if instance, _ := next.Instance(); instance.Handoff != "" || instance.Continuations != 1 {
+		t.Fatalf("instance %+v", instance)
+	}
+}
+
+// The note names the files written and the commands run, by their outcome.
+func TestTheHandoffNamesTheWorkDone(t *testing.T) {
+	note := ContinuedNote(recordedTurn(t))
+	for _, part := range []string{"Files written: hola.txt", "cat hola.txt → exit 0", "Calls that read or searched: 1", "Hecho: hola.txt creado"} {
+		if !strings.Contains(note, part) {
+			t.Fatalf("the note lacks %q:\n%s", part, note)
+		}
+	}
+	if strings.Contains(note, "rm -rf") {
+		t.Fatalf("a denied command is not work done:\n%s", note)
+	}
+}

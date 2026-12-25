@@ -88,6 +88,9 @@ type CeremonyDriver struct {
 	// Definitions reads published definitions for /ceremony; nil offers
 	// none.
 	Definitions CeremonyDefinitionPort
+	// Usage gives what the planner's execution spent, which its budget
+	// carries to the plan's workers; nil carries its calls alone.
+	Usage SessionUsagePort
 }
 
 // role is the console's role in the run's definition.
@@ -261,7 +264,7 @@ func (d *CeremonyDriver) Begin(ctx context.Context, s *domain.Session, prompt ro
 		if planner == "" {
 			planner = worker
 		}
-		record := domain.PlanRecord{ID: slug, Session: state.ID, Brief: bounded(string(prompt), 8000), Workspace: state.Workspace, Planner: planner, Worker: worker, Instance: instance, Status: domain.PlanDecomposing, Created: d.now(), Updated: d.now()}
+		record := domain.PlanRecord{ID: slug, Session: state.ID, Brief: bounded(string(prompt), 8000), Workspace: state.Workspace, Planner: planner, Worker: worker, Instance: instance, Status: domain.PlanDecomposing, Created: d.now(), Updated: d.now(), Limits: executionLimits(ctx, d.Usage, *s, d.now())}
 		if err := d.Plans.Save(ctx, record); err != nil {
 			return fmt.Errorf("record plan %s: %w", slug, err)
 		}

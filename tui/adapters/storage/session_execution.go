@@ -78,6 +78,12 @@ func (s *SessionStore) readExecution(id domain.SessionID) (executionParts, error
 	if err := decoder.Decode(&record); err != nil || record.Version != sessionExecutionVersion {
 		return executionParts{}, errors.New("the session's execution file is not one this console reads")
 	}
+	return record.parts()
+}
+
+// parts checks the record and gives its values; every reader of one refuses
+// what it cannot read.
+func (record sessionExecution) parts() (executionParts, error) {
 	var account *domain.ExecutionAccount
 	if record.Budget != nil {
 		limits, err := contract.DomainExecutionBudget(record.Budget.Limits)
@@ -125,12 +131,26 @@ func (s *SessionStore) readExecution(id domain.SessionID) (executionParts, error
 }
 
 func (s *SessionStore) writeExecution(id domain.SessionID, parts executionParts) error {
-	account, correlation, sandbox := parts.account, parts.correlation, parts.sandbox
-	if account == nil && correlation == nil && sandbox == nil && parts.skills == nil && parts.routing == nil && parts.lastingFailure == "" {
+	record, some := executionRecord(parts)
+	if !some {
 		if err := os.Remove(s.executionPath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		return nil
+	}
+	data, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	return s.writeSidecar(".execution-*", s.executionPath(id), data)
+}
+
+// executionRecord is parts as the file holds them; false when there is
+// nothing to keep.
+func executionRecord(parts executionParts) (sessionExecution, bool) {
+	account, correlation, sandbox := parts.account, parts.correlation, parts.sandbox
+	if account == nil && correlation == nil && sandbox == nil && parts.skills == nil && parts.routing == nil && parts.lastingFailure == "" {
+		return sessionExecution{}, false
 	}
 	record := sessionExecution{Version: sessionExecutionVersion, LastingFailure: parts.lastingFailure}
 	if account != nil {
@@ -152,9 +172,27 @@ func (s *SessionStore) writeExecution(id domain.SessionID, parts executionParts)
 		wire := contract.ExecutionRouting(*parts.routing)
 		record.Routing = &wire
 	}
-	data, err := json.Marshal(record)
-	if err != nil {
+	return record, true
+}
+
+// executionOf is the part of the session's state the execution file holds.
+func executionOf(state domain.SessionState) executionParts {
+	return executionParts{account: state.Budget, correlation: state.Correlation, sandbox: state.Sandbox, skills: state.Skills, routing: state.Routing, lastingFailure: state.LastingFailure}
+}
+
+// apply puts the parts, and the policy, on a session read without them.
+func (p executionParts) apply(session *domain.Session, policy *domain.ExecutionPolicy) error {
+	limits := domain.ExecutionLimits{Policy: policy, Sandbox: p.sandbox, Skills: p.skills, Routing: p.routing, Correlation: p.correlation}
+	if err := session.Inherit(limits); err != nil {
 		return err
 	}
-	return s.writeSidecar(".execution-*", s.executionPath(id), data)
+	if p.account != nil {
+		if err := session.RestoreBudget(*p.account); err != nil {
+			return err
+		}
+	}
+	if p.lastingFailure != "" {
+		session.FailLasting(p.lastingFailure)
+	}
+	return nil
 }

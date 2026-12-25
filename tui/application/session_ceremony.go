@@ -173,7 +173,7 @@ func (c *SessionCeremony) open(ctx context.Context, s *domain.Session, successor
 	// The entries KMP has not taken yet travel to the successor (an
 	// imported session's handoff among them); until 13 October 2026 they
 	// were lost with the predecessor.
-	instance := domain.SessionInstance{Instance: id, Recalled: current.Recalled, Predecessor: current.Predecessor, RecalledMemories: current.RecalledMemories, Pending: current.Pending}
+	instance := domain.SessionInstance{Instance: id, Recalled: current.Recalled, Predecessor: current.Predecessor, RecalledMemories: current.RecalledMemories, Pending: current.Pending, Handoff: current.Handoff, Continuations: current.Continuations}
 	if err := c.setInstance(s, instance); err != nil {
 		return domain.SessionInstance{}, false
 	}

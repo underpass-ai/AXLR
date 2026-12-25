@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	root "github.com/underpass-ai/AXLR/domain"
 	"github.com/underpass-ai/AXLR/tui/domain"
@@ -153,10 +152,14 @@ func (u ContinueTurnUseCase) continueInSuccessor(ctx context.Context, session *d
 	if u.Successor == nil {
 		return fmt.Errorf("the request would reach %d tokens, past the cap of %d, and no successor session can be opened", tokens, cap)
 	}
-	if firstRequest(session.Messages()) {
+	start := activeTurnStart(session.Messages())
+	if start == 0 && !turnWorked(session.Messages(), start) {
 		// The prompt alone exceeds the cap: a successor would take the
 		// same prompt and exceed it again, forever.
 		return fmt.Errorf("the prompt alone would reach %d tokens, past the cap of %d (prompt_tokens in settings): shorten it or raise the cap", tokens, cap)
+	}
+	if Continuations(*session) > domain.MaxContinuations {
+		return fmt.Errorf("the request reached the cap of %d tokens (prompt_tokens in settings) in %d sessions in a row: split it into smaller ones or raise the cap", cap, domain.MaxContinuations+1)
 	}
 	next := *session
 	if next.Status() == domain.StatusStreaming {
@@ -164,7 +167,7 @@ func (u ContinueTurnUseCase) continueInSuccessor(ctx context.Context, session *d
 			return err
 		}
 	}
-	prompt := lastPersonPrompt(next.Messages())
+	prompt := turnPrompt(next.Messages())
 	if err := u.Store.Save(context.WithoutCancel(ctx), next); err != nil {
 		return err
 	}
@@ -177,32 +180,4 @@ func (u ContinueTurnUseCase) continueInSuccessor(ctx context.Context, session *d
 		return fmt.Errorf("the request would reach %d tokens, past the cap of %d, and the successor session could not be opened: %w", tokens, cap, err)
 	}
 	return &ContextCapError{Tokens: tokens, Cap: cap, Predecessor: session.ID(), Successor: successor, Prompt: prompt}
-}
-
-// lastPersonPrompt is what the person last typed, without the console
-// notes appended to it.
-func lastPersonPrompt(messages []root.Message) string {
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role == root.RoleUser && !strings.HasPrefix(string(messages[i].Content), "[AXLR") {
-			return PersonTyped(string(messages[i].Content))
-		}
-	}
-	return ""
-}
-
-// ContinuedNote is the console note the successor's first prompt carries.
-func ContinuedNote(predecessor domain.SessionID, tokens, cap int) string {
-	return fmt.Sprintf("[AXLR] This session continues session %s, whose context reached %d tokens (cap %d); its memory is recalled below and its transcript stays readable with /session.", predecessor, tokens, cap)
-}
-
-// firstRequest reports a session whose only person message is the one
-// being asked: nothing earlier can be left behind.
-func firstRequest(messages []root.Message) bool {
-	prompts := 0
-	for _, message := range messages {
-		if message.Role == root.RoleUser && !strings.HasPrefix(string(message.Content), "[AXLR") {
-			prompts++
-		}
-	}
-	return prompts <= 1
 }
