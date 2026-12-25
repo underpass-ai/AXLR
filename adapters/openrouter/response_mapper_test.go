@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/underpass-ai/AXLR/adapters/provider"
 )
 
 func mapFixture(t *testing.T, raw string) (responseDTO, error) {
@@ -143,5 +145,18 @@ func TestMapResponseMarksAnAnswerCutByTheOutputLimit(t *testing.T) {
 				t.Fatalf("content = %q, finish = %q", got.Message.Content, got.FinishReason)
 			}
 		})
+	}
+}
+
+// A model that ends its turn with an empty text answered; one that gives no
+// text at all, or is cut off for another reason, did not.
+func TestMapResponseTakesAnEmptyFinalAnswer(t *testing.T) {
+	wire, _ := mapFixture(t, `{"choices":[{"message":{"role":"assistant","content":""},"finish_reason":"stop"}]}`)
+	if got, err := mapResponse(wire); err != nil || got.Message.Content != provider.EmptyAnswerNote {
+		t.Fatalf("%v %+v", err, got)
+	}
+	wire, _ = mapFixture(t, `{"choices":[{"message":{"role":"assistant","content":""},"finish_reason":"content_filter"}]}`)
+	if _, err := mapResponse(wire); err == nil {
+		t.Fatal("an answer cut by a filter is not an empty answer")
 	}
 }

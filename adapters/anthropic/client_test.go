@@ -492,3 +492,18 @@ func TestStreamStopsOnCancel(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// Claude ends some turns with no content at all: a finished answer.
+func TestStreamAnEmptyFinalAnswerIsAnAnswer(t *testing.T) {
+	events := []string{
+		toolStream[0],
+		`{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":2}}`,
+		`{"type":"message_stop"}`,
+	}
+	c, _ := testClient(t, ClientConfig{}, 200, &trackedStreamBody{Reader: strings.NewReader(sse(events...))}, nil)
+	var streamed string
+	got, err := c.Stream(context.Background(), simpleRequest(), func(text domain.Text) error { streamed += string(text); return nil })
+	if err != nil || got.Message.Content != provider.EmptyAnswerNote || streamed != provider.EmptyAnswerNote {
+		t.Fatalf("%v %+v streamed %q", err, got, streamed)
+	}
+}
