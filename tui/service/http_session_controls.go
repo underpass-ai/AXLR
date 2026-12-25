@@ -170,37 +170,95 @@ func (s *Server) lockBetweenTurns(w http.ResponseWriter, r *http.Request, revisi
 	if _, ok := s.ownedSession(w, r); !ok {
 		return domain.Session{}, nil, false
 	}
-	id := r.PathValue("id")
+	unlock, err := s.lockIdleSession(r.Context(), r.PathValue("id"))
+	if errors.Is(err, errOperationInProgress) {
+		writeError(w, requestID(r), 409, "operation_in_progress", "session has a running turn; cancel it first")
+		return domain.Session{}, nil, false
+	}
+	if err != nil {
+		writeError(w, requestID(r), 503, "server_stopping", "request cancelled")
+		return domain.Session{}, nil, false
+	}
+	session, ok := s.ownedSession(w, r)
+	if !ok {
+		unlock()
+		return domain.Session{}, nil, false
+	}
+	if session.Export().Revision != revision {
+		unlock()
+		writeError(w, requestID(r), 409, "stale_revision", "session revision changed")
+		return domain.Session{}, nil, false
+	}
+	return session, unlock, true
+}
+
+// lockForOperation holds a session for a request that starts an operation on
+// it. The request's key is looked up before the lock and again once the
+// session is known to be busy or free: until 25 December 2026 a retry of the
+// request that started a turn waited for the lock that turn holds, 52 seconds
+// of it, to be told that it was accepted. load answers the caller's own
+// errors, replay a key already claimed. When ok is false the answer is
+// already written and unlock is nil.
+func (s *Server) lockForOperation(w http.ResponseWriter, r *http.Request, key string, body []byte, load func() (domain.Session, bool), replay func(resource string)) (domain.Session, func(), bool) {
+	replayed := func() bool {
+		resource, duplicate, err := s.keys.Lookup(principal(r).ID, key, r.Method, r.URL.Path, body)
+		if err != nil {
+			writeError(w, requestID(r), 409, "idempotency_conflict", "key already used for another request")
+		} else if duplicate {
+			replay(resource)
+		}
+		return err != nil || duplicate
+	}
+	if _, ok := load(); !ok || replayed() {
+		return domain.Session{}, nil, false
+	}
+	unlock, err := s.lockIdleSession(r.Context(), r.PathValue("id"))
+	if errors.Is(err, errOperationInProgress) {
+		// The operation may be this very request's, claimed since.
+		if !replayed() {
+			writeError(w, requestID(r), 409, "operation_in_progress", "session already has an operation")
+		}
+		return domain.Session{}, nil, false
+	}
+	if err != nil {
+		writeError(w, requestID(r), 503, "server_stopping", "request cancelled")
+		return domain.Session{}, nil, false
+	}
+	if replayed() {
+		unlock()
+		return domain.Session{}, nil, false
+	}
+	session, ok := load()
+	if !ok {
+		unlock()
+		return domain.Session{}, nil, false
+	}
+	return session, unlock, true
+}
+
+var errOperationInProgress = errors.New("the session has an operation")
+
+// lockIdleSession takes the lock of a session without an operation. It waits
+// for the requests that hold it briefly, never for a turn, which holds it to
+// its end.
+func (s *Server) lockIdleSession(ctx context.Context, id string) (func(), error) {
 	lock := s.sessionLock(id)
 	for !lock.TryLock() {
 		if s.operating(id) {
-			writeError(w, requestID(r), 409, "operation_in_progress", "session has a running turn; cancel it first")
-			return domain.Session{}, nil, false
+			return nil, errOperationInProgress
 		}
 		select {
-		case <-r.Context().Done():
-			writeError(w, requestID(r), 503, "server_stopping", "request cancelled")
-			return domain.Session{}, nil, false
+		case <-ctx.Done():
+			return nil, ctx.Err()
 		case <-time.After(5 * time.Millisecond):
 		}
 	}
 	if s.operating(id) {
 		// Accepted, its turn not begun yet.
 		lock.Unlock()
-		writeError(w, requestID(r), 409, "operation_in_progress", "session has a running turn; cancel it first")
-		return domain.Session{}, nil, false
+		return nil, errOperationInProgress
 	}
-	session, ok := s.ownedSession(w, r)
-	if !ok {
-		lock.Unlock()
-		return domain.Session{}, nil, false
-	}
-	if session.Export().Revision != revision {
-		lock.Unlock()
-		writeError(w, requestID(r), 409, "stale_revision", "session revision changed")
-		return domain.Session{}, nil, false
-	}
-	return session, lock.Unlock, true
+	return lock.Unlock, nil
 }
 
 // operating reports a session with an accepted operation.

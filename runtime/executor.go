@@ -23,7 +23,10 @@ type Executor struct {
 	config    Config
 	// roots are the workspace root resolved and as configured.
 	roots []string
-	mu    sync.Mutex
+	// turn holds one token while a request runs. A channel, not a mutex, so
+	// that a request can stop waiting for its turn (25 December 2026: a call
+	// queued behind a long command waited past its own deadline).
+	turn chan struct{}
 }
 
 func New(c Config) (*Executor, error) {
@@ -85,24 +88,55 @@ func New(c Config) (*Executor, error) {
 	if configured != path {
 		roots = append(roots, configured)
 	}
-	return &Executor{files: files, processes: &local.ProcessAdapter{Root: path, Env: c.Env, Sandbox: c.Sandbox}, config: c, roots: roots}, nil
+	return &Executor{files: files, processes: &local.ProcessAdapter{Root: path, Env: c.Env, Sandbox: c.Sandbox}, config: c, roots: roots, turn: make(chan struct{}, 1)}, nil
 }
-func (e *Executor) Close() error { e.mu.Lock(); defer e.mu.Unlock(); return e.files.Close() }
+func (e *Executor) Close() error {
+	e.turn <- struct{}{}
+	defer func() { <-e.turn }()
+	return e.files.Close()
+}
+
+type reservedTurn struct{}
+
+// Reserve waits for this executor's turn and holds it until release, for the
+// requests made with the context it returns. A caller that reserves first can
+// time a request from when it starts instead of when it was queued, and knows
+// from the error, ctx's own, that nothing ran. Those requests are made one at
+// a time.
+func (e *Executor) Reserve(ctx context.Context) (reserved context.Context, release func(), err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	if ctx.Value(reservedTurn{}) == e {
+		return ctx, func() {}, nil
+	}
+	select {
+	case e.turn <- struct{}{}:
+	case <-ctx.Done():
+		return nil, nil, ctx.Err()
+	}
+	return context.WithValue(ctx, reservedTurn{}, e), sync.OnceFunc(func() { <-e.turn }), nil
+}
 
 // Execute never interprets request_id as an idempotency key.
 func (e *Executor) Execute(ctx context.Context, req dto.Request) dto.Response {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.execute(ctx, req, e.processes)
+	return e.inTurn(ctx, req, e.processes)
 }
 
 // ExecuteConfined is Execute with a command run under sandbox instead of
 // the configured one; nil runs it unconfined. One executor serves several
 // executions, each under its own sandbox.
 func (e *Executor) ExecuteConfined(ctx context.Context, req dto.Request, sandbox *local.Sandbox) dto.Response {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.execute(ctx, req, &local.ProcessAdapter{Root: e.config.Root, Env: e.config.Env, Sandbox: sandbox})
+	return e.inTurn(ctx, req, &local.ProcessAdapter{Root: e.config.Root, Env: e.config.Env, Sandbox: sandbox})
+}
+
+// inTurn runs a request once no other runs. One cancelled while it waits is
+// answered by execute as any other cancelled before its execution.
+func (e *Executor) inTurn(ctx context.Context, req dto.Request, processes *local.ProcessAdapter) dto.Response {
+	if _, release, err := e.Reserve(ctx); err == nil {
+		defer release()
+	}
+	return e.execute(ctx, req, processes)
 }
 
 func (e *Executor) execute(ctx context.Context, req dto.Request, processes *local.ProcessAdapter) dto.Response {

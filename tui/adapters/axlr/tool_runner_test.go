@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func jsonValue(t *testing.T, s string) root.JSONValue {
@@ -91,8 +92,22 @@ func TestToolRunnerLocalOperations(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
+	// A call cancelled before it starts is a definite failure, whether the
+	// executor was free or busy (until 25 December 2026 it was uncertain).
 	out, err = runner.Execute(ctx, id, jsonValue(t, `{"path":"file"}`))
-	if err != nil || !out.IsError || !out.Uncertain {
+	if err != nil || !out.IsError || out.Uncertain {
+		t.Fatalf("%+v %v", out, err)
+	}
+	_, release, err := e.Reserve(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	ctx, cancel = context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	write, _ := domain.NewLocalToolIdentity("write")
+	out, err = runner.Execute(ctx, write, jsonValue(t, `{"path":"queued","mode":"create","content":"x"}`))
+	if err != nil || !out.IsError || out.Uncertain || !strings.Contains(string(out.Content), "did not run") {
 		t.Fatalf("%+v %v", out, err)
 	}
 }
