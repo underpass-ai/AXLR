@@ -263,7 +263,7 @@ func TestALongFirstTurnContinuesWithTheWholeRequest(t *testing.T) {
 	if !ok || capped.Prompt != "busca PERA\n\ny también MANZANA" {
 		t.Fatalf("%v %+v", ok, capped)
 	}
-	if note := ContinuedNote(s); !strings.Contains(note, string(s.ID())) || !strings.Contains(note, "miro c2") || !strings.HasPrefix(note, "[AXLR]") || len(note) > domain.MaxHandoffBytes {
+	if note := ContinuedNote(s); !strings.Contains(note, string(s.ID())) || !strings.Contains(note, "miro c2") || !strings.Contains(note, "The result of your last call did not fit") || !strings.HasPrefix(note, "[AXLR]") || len(note) > domain.MaxHandoffBytes {
 		t.Fatalf("note %q", note)
 	}
 	if Continuations(s) != 1 {
@@ -361,5 +361,30 @@ func TestTheHandoffNamesTheWorkDone(t *testing.T) {
 	}
 	if strings.Contains(note, "rm -rf") {
 		t.Fatalf("a denied command is not work done:\n%s", note)
+	}
+}
+
+// A request that goes through three sessions keeps what the first did.
+func TestTheHandoffKeepsTheWorkOfEverySession(t *testing.T) {
+	s := turnSession(t)
+	if err := s.BeginTurn(root.Text("lee\n\n"+ContinuedNote(recordedTurn(t))+"\n\n[AXLR · recall] nada"), turnTools()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CompleteAssistant(assistant("miro dos", call("c1", "read"), call("c2", "read"))); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []root.ToolCallID{"c1", "c2"} {
+		if err := s.RecordToolOutcome(id, domain.DecisionApprove, domain.ToolOutcome{Content: "x"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	note := ContinuedNote(s)
+	for _, part := range []string{"Files written: hola.txt", "Hecho: hola.txt creado", "miro dos", "asked for 2 results at once"} {
+		if !strings.Contains(note, part) {
+			t.Fatalf("the note lacks %q:\n%s", part, note)
+		}
+	}
+	if strings.Count(note, continuesSession) != 1 || strings.Contains(note, "recall") {
+		t.Fatalf("note %q", note)
 	}
 }
