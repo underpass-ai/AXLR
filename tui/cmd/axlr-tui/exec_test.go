@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/underpass-ai/AXLR/tui/domain"
 	"github.com/underpass-ai/AXLR/tui/dto"
 )
 
@@ -148,6 +150,27 @@ func TestExecSeparatesTheAnswersOfARun(t *testing.T) {
 	code, stdout, stderr := execRun(t, env, "--root", t.TempDir(), "--model", "test/model", "--exec", "make the file", "--approve", "local")
 	if code != execCompleted || stdout != "working\n\ndone\n" {
 		t.Fatalf("code=%d stdout=%q stderr=%s", code, stdout, stderr)
+	}
+}
+
+// A failed run says when the session it names was not kept.
+func TestExecSaysWhenAFailedRunLeftNoSession(t *testing.T) {
+	session, err := domain.NewSession("0123456789abcdef0123456789abcdef", domain.Workspace(t.TempDir()), "test/model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := errors.New("MADE did not start")
+	if notice := unkeptSession(session, failed); !strings.Contains(notice, "session 0123456789abcdef0123456789abcdef was not kept") {
+		t.Fatalf("%q", notice)
+	}
+	if notice := unkeptSession(session, nil); notice != "" {
+		t.Fatalf("a run that did not fail: %q", notice)
+	}
+	if err := session.BeginTurn("hi", nil); err != nil {
+		t.Fatal(err)
+	}
+	if notice := unkeptSession(session, failed); notice != "" {
+		t.Fatalf("a saved session: %q", notice)
 	}
 }
 

@@ -459,10 +459,7 @@ func execLoop(ctx context.Context, first execStep, start application.StartTurnUs
 			result.Status, result.Error = status, why
 		}
 	}
-	if err != nil && len(session.Export().Messages) == 0 {
-		// The store discards a session without a message: its id opens
-		// nothing (seen on 25 December 2026, when MADE did not start).
-		notice := "the run failed before its first message, so session " + string(session.ID()) + " was not kept: run the prompt again"
+	if notice := unkeptSession(session, err); notice != "" {
 		result.Warnings = append(result.Warnings, notice)
 		fmt.Fprintln(stderr, "axlr-tui:", notice)
 	}
@@ -514,4 +511,14 @@ func execLoop(ctx context.Context, first execStep, start application.StartTurnUs
 	write(execEvent{Type: "receipt", Session: string(session.ID()), Receipt: &receipt})
 	write(execEvent{Type: "result", Session: string(session.ID()), Result: &wire})
 	return session, code
+}
+
+// unkeptSession says that the session a failed run names opens nothing: the
+// store discards one without a message. Seen on 25 December 2026, when MADE
+// did not start.
+func unkeptSession(session domain.Session, err error) string {
+	if err == nil || len(session.Export().Messages) > 0 {
+		return ""
+	}
+	return "the run failed before its first message, so session " + string(session.ID()) + " was not kept: run the prompt again"
 }
