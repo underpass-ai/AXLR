@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	root "github.com/underpass-ai/AXLR/domain"
+	"github.com/underpass-ai/AXLR/tui/adapters/storage"
 )
 
 type EngineConfig struct {
@@ -40,9 +41,15 @@ type Config struct {
 	SettingsFile string `json:"settings_file,omitempty"`
 	// AllowedModels are the only models a session may use, its routing's
 	// candidates included; empty allows every model.
-	AllowedModels []string     `json:"allowed_models,omitempty"`
-	KMP           EngineConfig `json:"kmp"`
-	MADE          EngineConfig `json:"made"`
+	AllowedModels []string `json:"allowed_models,omitempty"`
+	// TurnToolCalls, MaxSessionUSD and Sandbox are the console settings'
+	// turn_tool_calls, max_session_usd and exec_sandbox, with their ranges;
+	// one given here wins over the settings file, zero included.
+	TurnToolCalls *int                         `json:"turn_tool_calls,omitempty"`
+	MaxSessionUSD *float64                     `json:"max_session_usd,omitempty"`
+	Sandbox       *storage.ExecSandboxSettings `json:"sandbox,omitempty"`
+	KMP           EngineConfig                 `json:"kmp"`
+	MADE          EngineConfig                 `json:"made"`
 }
 
 func LoadConfig(path string) (Config, error) {
@@ -68,6 +75,22 @@ func LoadConfig(path string) (Config, error) {
 	return cfg, cfg.Validate()
 }
 
+// Settings are the console settings the service composes its turns with:
+// those of the settings file, under the limits and the sandbox this
+// configuration names.
+func (c Config) Settings(file storage.UserSettings) (storage.UserSettings, error) {
+	if c.TurnToolCalls != nil {
+		file.TurnToolCalls = *c.TurnToolCalls
+	}
+	if c.MaxSessionUSD != nil {
+		file.MaxSessionUSD = *c.MaxSessionUSD
+	}
+	if c.Sandbox != nil {
+		file.Sandbox = c.Sandbox
+	}
+	return file, file.Validate()
+}
+
 // AllowsModel reports a model allowed_models admits.
 func (c Config) AllowsModel(model root.ModelID) bool {
 	return len(c.AllowedModels) == 0 || slices.Contains(c.AllowedModels, string(model))
@@ -83,6 +106,9 @@ func (c Config) Validate() error {
 			return fmt.Errorf("allowed_models: %q is listed twice", model)
 		}
 		allowed[model] = true
+	}
+	if _, err := c.Settings(storage.DefaultUserSettings()); err != nil {
+		return err
 	}
 	if c.APIListen == "" || c.ProbeListen == "" {
 		return errors.New("API and probe listeners are required")

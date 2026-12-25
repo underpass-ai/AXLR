@@ -78,6 +78,7 @@ func newParityClients(t *testing.T) *parityClients {
 	catalog := &parityCatalog{tools: tools}
 	execution := &countingTool{}
 	s.deps.Catalog, s.deps.Tools = catalog, execution
+	s.deps.Start.Continue.MaxSessionUSD = 5
 	server, err := s.grpcServer()
 	if err != nil {
 		t.Fatal(err)
@@ -249,7 +250,7 @@ func TestEveryServiceVerbWorksAcrossHTTPGRPCAndMCP(t *testing.T) {
 				case "CreateSession":
 					expected = 201
 					input["model"] = "test/model"
-				case "GetSession", "StartTurn", "StreamEvents", "DecideSessionTool", "CancelSessionTurn", "CloseSession", "SetSessionTitle", "ChangeSessionModel", "SetSessionMode":
+				case "GetSession", "StartTurn", "StreamEvents", "DecideSessionTool", "CancelSessionTurn", "CloseSession", "SetSessionTitle", "ChangeSessionModel", "SetSessionMode", "GetLimits", "GrantSessionBudget":
 					id := seedParitySession(t, c.s, op.Name == "DecideSessionTool" || op.Name == "CancelSessionTurn")
 					input["session_id"] = id
 					if op.Name == "StartTurn" {
@@ -264,6 +265,8 @@ func TestEveryServiceVerbWorksAcrossHTTPGRPCAndMCP(t *testing.T) {
 						input["title"], input["expected_revision"] = "Release notes", 1
 					} else if op.Name == "ChangeSessionModel" {
 						input["model"], input["expected_revision"] = "other/model", 1
+					} else if op.Name == "GrantSessionBudget" {
+						input["usd"] = 2.5
 					} else if op.Name == "SetSessionMode" {
 						input["mode"], input["expected_revision"] = "review", 1
 					} else if op.Name == "StreamEvents" {

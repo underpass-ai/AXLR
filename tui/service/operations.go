@@ -3,6 +3,8 @@ package service
 import (
 	"encoding/json"
 	"net/http"
+
+	"github.com/underpass-ai/AXLR/tui/domain"
 )
 
 // operation is the shared, closed inventory for HTTP, gRPC and MCP. Local and
@@ -37,6 +39,8 @@ func operations() []operation {
 		makeOp("SetSessionTitle", "set_session_title", "Set a session's title; automatic titling never replaces it.", "PATCH", "/v1/sessions/{session_id}", []string{"session_id", "title", "expected_revision", "idempotency_key"}, map[string]string{"session_id": "string", "title": "string", "expected_revision": "integer"}),
 		makeOp("ChangeSessionModel", "change_session_model", "Change the model of a session's next turns, between turns.", "POST", "/v1/sessions/{session_id}/model", []string{"session_id", "model", "expected_revision"}, map[string]string{"session_id": "string", "model": "string", "expected_revision": "integer"}),
 		makeOp("SetSessionMode", "set_session_mode", "Set a session's work mode (normal, review, writer or research), between turns. A mode is a tool policy, not a sandbox.", "POST", "/v1/sessions/{session_id}/mode", []string{"session_id", "mode", "expected_revision"}, map[string]string{"session_id": "string", "mode": "string", "expected_revision": "integer"}),
+		makeOp("GetLimits", "get_limits", "Read the limits a session runs under and its known cost.", "GET", "/v1/sessions/{session_id}/limits", []string{"session_id"}, map[string]string{"session_id": "string"}),
+		makeOp("GrantSessionBudget", "grant_session_budget", "Allow a session more dollars than max_session_usd; needs the approver role.", "POST", "/v1/sessions/{session_id}/budget-grants", []string{"session_id", "usd", "idempotency_key"}, map[string]string{"session_id": "string", "usd": "number"}),
 		makeOp("ListTools", "list_tools", "List local and registered MCP tools, optionally filtered by origin.", "GET", "/v1/tools", nil, map[string]string{"origin": "string"}),
 		makeOp("CreateToolCall", "create_tool_call", "Create a durable call intent subject to approval policy.", "POST", "/v1/tool-calls", []string{"tool", "arguments", "idempotency_key"}, map[string]string{"tool": "string", "arguments": "object"}),
 		makeOp("GetToolCall", "get_tool_call", "Read a direct call's status and result.", "GET", "/v1/tool-calls/{call_id}", []string{"call_id"}, map[string]string{"call_id": "string"}),
@@ -62,6 +66,9 @@ func (op operation) schema() map[string]any {
 		}
 		if name == "limit" {
 			field["minimum"], field["maximum"] = 1, maxSessionPage
+		}
+		if name == "usd" {
+			field["exclusiveMinimum"], field["maximum"] = 0, domain.MaxBudgetGrantUSD
 		}
 		if name == "idempotency_key" {
 			field["pattern"] = keyPattern.String()

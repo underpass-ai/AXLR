@@ -1,6 +1,6 @@
 # HTTP, gRPC and MCP service parity
 
-`axlr-serve` exposes one inventory of 23 capabilities through HTTP operations,
+`axlr-serve` exposes one inventory of 25 capabilities through HTTP operations,
 gRPC and Streamable HTTP MCP. They share the existing session store, journal,
 tool resolver, approval policy, audit trail and idempotency store. Existing
 REST `/v1` routes remain available.
@@ -57,12 +57,14 @@ are the same values returned by the REST API.
 | `SetSessionTitle` | `axlr_set_session_title` | `session_id`, `title`, `expected_revision`, `idempotency_key` | Set the title automatic titling never replaces |
 | `ChangeSessionModel` | `axlr_change_session_model` | `session_id`, `model`, `expected_revision` | Change the model of the next turns, between turns |
 | `SetSessionMode` | `axlr_set_session_mode` | `session_id`, `mode`, `expected_revision` | Set `normal`, `review`, `writer` or `research`, between turns |
+| `GetLimits` | `axlr_get_limits` | `session_id` | Read the session's limits and known cost |
+| `GrantSessionBudget` | `axlr_grant_session_budget` | `session_id`, `usd`, `idempotency_key` | Allow more dollars than `max_session_usd` (`approver`), audited |
 | `ListTools` | `axlr_list_tools` | — | List identities/schemas; optional `origin` is `local` or `mcp` |
 | `CreateToolCall` | `axlr_create_tool_call` | `tool`, `arguments`, `idempotency_key` | Create an exact registered call intent |
 | `GetToolCall` | `axlr_get_tool_call` | `call_id` | Read durable status/result |
 | `DecideToolCall` | `axlr_decide_tool_call` | `call_id`, `decision`, `expected_revision`, `idempotency_key` | Approve/deny one direct call |
 | `Liveness` | `axlr_liveness` | — | Authenticated process liveness |
-| `Readiness` | `axlr_readiness` | — | Authenticated model/engine discovery readiness |
+| `Readiness` | `axlr_readiness` | — | Authenticated model/engine discovery readiness; `body.sandbox` says what local commands run under |
 
 Local and plugin aliases return a call ID, revision and status, normally
 `pending_approval`. Use `DecideToolCall`, then `GetToolCall`. Unlike the
@@ -150,7 +152,7 @@ window as HTTP before closing them.
 
 ## Verification
 
-`tui/service/transport_parity_test.go` exercises all 23 verbs over real mTLS HTTP,
+`tui/service/transport_parity_test.go` exercises all 25 verbs over real mTLS HTTP,
 gRPC and MCP with fake model/tool ports. It checks colliding plugin names,
 cross-transport approval/replay executing once, ordered events and MCP live
 progress, roles/unmapped certificates, exact uint64 values, proto/catalogue

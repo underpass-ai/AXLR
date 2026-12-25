@@ -275,6 +275,44 @@ paths:
                   status: {type: string, enum: [closed]}
                   revision: {type: integer}
         default: {$ref: '#/components/responses/Error'}
+  /v1/sessions/{id}/limits:
+    parameters:
+      - {$ref: '#/components/parameters/SessionID'}
+    get:
+      operationId: getLimits
+      description: Owner or admin only. The limits the session runs under and its known cost.
+      responses:
+        '200':
+          description: Limits and known cost.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SessionLimits'}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/sessions/{id}/budget-grants:
+    parameters:
+      - {$ref: '#/components/parameters/SessionID'}
+    post:
+      operationId: grantSessionBudget
+      description: Requires approver or admin; the owner need not be the approver. Allows the session usd more than max_session_usd, writes an audit record and journals budget.granted. A replayed key answers with the limits as they stand and grants nothing more. 409 invalid_state when sessions have no cost limit.
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [usd]
+              properties:
+                usd: {type: number, exclusiveMinimum: 0, maximum: 10000}
+      responses:
+        '200':
+          description: The limits after the grant.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SessionLimits'}
+        default: {$ref: '#/components/responses/Error'}
   /v1/tools:
     get:
       operationId: listTools
@@ -347,7 +385,7 @@ paths:
         default: {$ref: '#/components/responses/Error'}
   /v1/operations/{verb}:
     parameters:
-      - {name: verb, in: path, required: true, schema: {type: string, enum: [Read, Write, Edit, Exec, ListPlugins, CallPlugin, CreateSession, GetSession, StartTurn, StreamEvents, DecideSessionTool, CancelSessionTurn, CloseSession, ListSessions, SetSessionTitle, ChangeSessionModel, SetSessionMode, ListTools, CreateToolCall, GetToolCall, DecideToolCall, Liveness, Readiness]}}
+      - {name: verb, in: path, required: true, schema: {type: string, enum: [Read, Write, Edit, Exec, ListPlugins, CallPlugin, CreateSession, GetSession, StartTurn, StreamEvents, DecideSessionTool, CancelSessionTurn, CloseSession, ListSessions, SetSessionTitle, ChangeSessionModel, SetSessionMode, GetLimits, GrantSessionBudget, ListTools, CreateToolCall, GetToolCall, DecideToolCall, Liveness, Readiness]}}
     post:
       operationId: invokeOperation
       description: >-
@@ -356,7 +394,8 @@ paths:
         is the verb's argument object and an absent or empty body is {}. request_id and
         idempotency_key travel in the body instead of headers, and the X-Request-Id response
         header follows the envelope. The HTTP status repeats the envelope's status_code, except
-        that probe results use HTTP 200 with status_code 204. Failures keep the Error schema in
+        that probe results use HTTP 200 with status_code 204; Readiness then carries the effective
+        sandbox in body, {"sandbox":{"mode","state","network","reason"}}. Failures keep the Error schema in
         body, including not_ready for probe failures and invalid_id for an empty resource ID.
       requestBody:
         required: false
@@ -458,6 +497,19 @@ components:
       type: string
       enum: [normal, review, writer, research]
       description: How the session works, normal by default. A mode is a policy over the tools, not a sandbox; the modes that start a ceremony are not accepted here.
+    SessionLimits:
+      type: object
+      required: [session_id, turn_tool_calls, max_session_usd, granted_usd, limit_usd, spent_usd, exhausted, requests, requests_without_cost]
+      properties:
+        session_id: {type: string}
+        turn_tool_calls: {type: integer, description: Tool calls one turn may make; a larger tool_calls of the session's own budget raises it.}
+        max_session_usd: {type: [number, 'null'], description: The service's limit per session; null without one.}
+        granted_usd: {type: number, description: What approvers allowed this session beyond it.}
+        limit_usd: {type: [number, 'null'], description: max_session_usd plus granted_usd; null without a limit.}
+        spent_usd: {type: number, description: The known cost, the sum of the requests that reported one.}
+        exhausted: {type: boolean, description: The known cost reached the limit; the next model request is refused.}
+        requests: {type: integer}
+        requests_without_cost: {type: integer, description: 'Requests whose cost is not in spent_usd: a local model reports none, and a cancelled request may still have been billed.'}
     SessionPage:
       type: object
       required: [sessions, next_cursor]

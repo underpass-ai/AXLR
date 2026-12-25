@@ -51,6 +51,11 @@ func decodeOperation(op operation, data []byte) (map[string]json.RawMessage, boo
 			if json.Unmarshal(value, &number) != nil {
 				return nil, false
 			}
+		case "number":
+			var number float64
+			if json.Unmarshal(value, &number) != nil {
+				return nil, false
+			}
 		case "object":
 			if _, err := root.NewJSONObject(value); err != nil {
 				return nil, false
@@ -201,7 +206,13 @@ func (s *Server) invokeOperation(ctx context.Context, op operation, data []byte,
 	} else {
 		api.ServeHTTP(w, r)
 	}
-	return operationOutcome(op, w, request)
+	result := operationOutcome(op, w, request)
+	if op.Name == "Readiness" && result.StatusCode == http.StatusNoContent {
+		// The status stays the probe's 204; the envelope carries what the
+		// probe cannot.
+		result.Body, _ = json.Marshal(map[string]any{"sandbox": s.deps.Sandbox.orOff()})
+	}
+	return result
 }
 
 // operationOutcome keeps the service error vocabulary on every transport: a

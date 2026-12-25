@@ -25,6 +25,8 @@ service AxlrService {
   rpc SetSessionTitle(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
   rpc ChangeSessionModel(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
   rpc SetSessionMode(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
+  rpc GetLimits(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
+  rpc GrantSessionBudget(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
   rpc ListTools(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
   rpc CreateToolCall(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
   rpc GetToolCall(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
