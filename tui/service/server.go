@@ -47,6 +47,8 @@ type Dependencies struct {
 	// SetSessionTitle replaces; nil opens the store under the state
 	// directory.
 	Labels application.SessionLabelsPort
+	// Sandbox is what local commands run under, which Readiness reports.
+	Sandbox SandboxState
 }
 
 type Server struct {
@@ -235,6 +237,8 @@ func (s *Server) apiRoutes() *http.ServeMux {
 	mux.HandleFunc("POST /v1/sessions/{id}/approvals/{call_id}", s.handleApproval)
 	mux.HandleFunc("POST /v1/sessions/{id}/cancel", s.handleCancel)
 	mux.HandleFunc("POST /v1/sessions/{id}/close", s.handleCloseSession)
+	mux.HandleFunc("GET /v1/sessions/{id}/limits", s.handleGetLimits)
+	mux.HandleFunc("POST /v1/sessions/{id}/budget-grants", s.handleGrantSessionBudget)
 	mux.HandleFunc("GET /v1/tools", s.handleTools)
 	mux.HandleFunc("POST /v1/tool-calls", s.handleCreateToolCall)
 	mux.HandleFunc("GET /v1/tool-calls/{id}", s.handleGetToolCall)

@@ -90,6 +90,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	defer manager.Close()
 	settings, err := serviceSettings(ctx, cfg.SettingsFile)
+	if err == nil {
+		settings, err = cfg.Settings(settings)
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, "axlr-serve: settings unavailable:", err)
 		return 1
@@ -98,7 +101,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	// Local commands run in the console's exec sandbox when settings ask
 	// for it: a service takes prompts from its clients, not from the
 	// person at the keyboard.
-	sandbox, _, err := compose.ExecSandbox(ctx, "axlr-serve", settings.ExecSandbox(), exec.LookPath, stderr)
+	sandbox, unconfined, err := compose.ExecSandbox(ctx, "axlr-serve", settings.ExecSandbox(), exec.LookPath, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "axlr-serve: exec sandbox:", err)
 		return 1
@@ -209,6 +212,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		Sessions:     sessions,
 		Lifecycle:    lifecycle,
 		Labels:       labels,
+		Sandbox:      service.NewSandboxState(settings.ExecSandbox(), unconfined),
 	}
 	server, err := service.NewServer(cfg, deps)
 	if err != nil {

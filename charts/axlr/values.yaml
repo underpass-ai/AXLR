@@ -26,6 +26,14 @@ model:
     existingSecret: ""
   # The only models a session may use; empty allows every model.
   allowed: []
+# Bounds of every session. maxSessionUSD 0 is no limit.
+limits:
+  turnToolCalls: 32
+  maxSessionUSD: 10
+# off, auto or required. The published image has no bwrap and the pod's
+# security context forbids it: required refuses every local command here.
+sandbox:
+  mode: "off"
 kmp:
   endpoint: ""
   tls:

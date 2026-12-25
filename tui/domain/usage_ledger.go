@@ -180,10 +180,15 @@ func (l *UsageLedger) Record(s UsageSample, maxSessionUSD float64) bool {
 	return true
 }
 
-// Raise allows another maxSessionUSD for this session.
-func (l *UsageLedger) Raise(maxSessionUSD float64) {
-	if maxSessionUSD > 0 {
-		l.Raised += maxSessionUSD
+// MaxBudgetGrantUSD bounds one grant: a larger one is a typo, as a larger
+// max_session_usd is.
+const MaxBudgetGrantUSD = 10000
+
+// Raise allows usd more for this session: the console raises it by another
+// max_session_usd, the service by what an approver grants.
+func (l *UsageLedger) Raise(usd float64) {
+	if usd > 0 {
+		l.Raised += usd
 		l.Warned = false
 	}
 }

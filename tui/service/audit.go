@@ -22,6 +22,8 @@ type auditRecord struct {
 	SessionID   string    `json:"session_id,omitempty"`
 	CallID      string    `json:"call_id,omitempty"`
 	OperationID string    `json:"operation_id,omitempty"`
+	// USD is what a budget grant allowed.
+	USD float64 `json:"usd,omitempty"`
 }
 
 type auditStore struct {

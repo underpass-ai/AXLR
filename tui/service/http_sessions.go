@@ -344,6 +344,7 @@ func (s *Server) runTurn(ctx context.Context, id, op, actor, request string, pro
 		s.continueCapped(capped, op, actor, request)
 		return
 	}
+	s.journalSpentLimit(id, op, err, &session)
 	if err != nil && !budgetStopped(err) {
 		_, _ = s.events.Append(id, op, "operation.failed", correlated(map[string]any{"code": "operation_failed", "result": s.executionResult(session, "operation_failed")}, &session))
 		return
@@ -640,6 +641,7 @@ func (s *Server) runApproval(ctx context.Context, id, op, actor, request string,
 	session.SetServiceMetadata(session.Export().Owner, session.Export().Revision, op)
 	batch := newEventBatcher(s, id, op, actor, request, &session)
 	err = errors.Join(s.deps.Resolve.Execute(ctx, &session, call, decision, batch.Emit), batch.Flush())
+	s.journalSpentLimit(id, op, err, &session)
 	if err != nil && !budgetStopped(err) {
 		_, _ = s.events.Append(id, op, "operation.failed", correlated(map[string]any{"code": "operation_failed", "result": s.executionResult(session, "operation_failed")}, &session))
 		return
