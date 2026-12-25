@@ -125,6 +125,7 @@ func (m *AppModel) syncApproval() {
 			m.Approval.Details.SetContent(command)
 			m.Approval.Details.Viewport.GotoTop()
 		}
+		m.describeProposal(p)
 	}
 
 	m.sizeApproval()
@@ -317,6 +318,9 @@ func (m AppModel) navigation(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			if strings.ToLower(k.String()) == "f" {
 				intent = "autonomy-on"
 			}
+			if strings.ToLower(k.String()) == "p" && m.Approval.proposal.offered() {
+				intent = "compare-proposal"
+			}
 			if strings.ToLower(k.String()) == "s" && m.execCardCommand(m.Approval.Pending) != "" {
 				intent = "allow-session"
 			}
@@ -467,7 +471,7 @@ func (m AppModel) navigation(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		}
 	}
 	if mouse, ok := msg.(tea.MouseClickMsg); ok && mouse.Button == tea.MouseLeft {
-		ids := []string{"changes", "mcp", "plugins", "updates", "approve", "approve-all", "allow-session", "always-allow", "autonomy-on", "deny", "cancel", "models", "theme", "palette", "search", "sessions", "help", "info", "continue", "close", "previous", "next", "usage"}
+		ids := []string{"changes", "mcp", "plugins", "updates", "approve", "approve-all", "allow-session", "always-allow", "autonomy-on", "compare-proposal", "deny", "cancel", "models", "theme", "palette", "search", "sessions", "help", "info", "continue", "close", "previous", "next", "usage"}
 		if m.overlay == "sessions" {
 			m.Picker.Deleting = false
 			if m.Picker.ShowsNew() && m.zones.Get(m.prefix+"session-new").InBounds(mouse) {
@@ -525,7 +529,7 @@ func (m AppModel) navigation(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 	if !hasIntent {
 		return m, nil, false
 	}
-	if m.approvalFocus() && intent != "approve" && intent != "approve-all" && intent != "allow-session" && intent != "deny-send" && intent != "always-allow" && intent != "autonomy-on" && intent != "deny" && intent != "cancel" && !(intent == "continue" && !m.knownPending()) {
+	if m.approvalFocus() && intent != "approve" && intent != "approve-all" && intent != "allow-session" && intent != "deny-send" && intent != "always-allow" && intent != "autonomy-on" && intent != "compare-proposal" && intent != "deny" && intent != "cancel" && !(intent == "continue" && !m.knownPending()) {
 		return m, nil, true
 	}
 	switch intent {
@@ -825,6 +829,11 @@ func (m AppModel) navigation(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			m.cancel()
 		}
 		m.overlay = ""
+		return m, nil, true
+	case "compare-proposal":
+		if m.approvalFocus() && m.knownPending() {
+			m.toggleProposal()
+		}
 		return m, nil, true
 	case "approve-all":
 		next, cmd := m.approveAll()

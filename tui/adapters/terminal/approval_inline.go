@@ -79,6 +79,13 @@ func (m AppModel) approvalHints() ([]footerHint, string) {
 		{"autonomy-on", "f", m.Theme.T("approval.hintAutonomy")},
 		{"cancel", "esc", m.Theme.T("footer.cancel")},
 	}
+	if view := m.Approval.proposal; view.offered() {
+		label := "approval.hintProposal"
+		if view.shown {
+			label = "approval.hintProposalBack"
+		}
+		hints = slices.Insert(hints, len(hints)-1, footerHint{"compare-proposal", "p", m.Theme.T(label)})
+	}
 	if m.execCardCommand(m.Approval.Pending) == "" {
 		// Only a local command is allowed exactly for the session.
 		hints = slices.DeleteFunc(hints, func(h footerHint) bool { return h.zone == "allow-session" })

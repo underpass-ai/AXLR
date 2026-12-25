@@ -39,6 +39,10 @@ func rejectUnknownCall(ctx context.Context, s *domain.Session, store SessionStor
 		// The reason may quote non-ASCII argument text: cut on a rune
 		// boundary so the outcome stays valid UTF-8.
 		reason = utf8Prefix(reason, 1024)
+		var arguments correctableArguments
+		if errors.As(invalid[0], &arguments) {
+			reason += arguments.hint
+		}
 	}
 	if err := next.RecordToolOutcome(p.Call.ID, domain.DecisionDeny, domain.ToolOutcome{Content: root.Text(reason), IsError: true}); err != nil {
 		return err

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/underpass-ai/AXLR/tui/application"
 	"github.com/underpass-ai/AXLR/tui/domain"
 )
 
@@ -60,7 +61,9 @@ func (s StatusBar) View(w int) string {
 				label = Translatef(s.Locale, "status.reasoningProgress", formatBytes(s.ReasoningBytes))
 			}
 		case domain.ProviderToolCall:
-			if s.PreparingTool != "" {
+			if s.PreparingTool == string(application.HostCorrectCallName) {
+				label = Translatef(s.Locale, "status.correctingArguments", formatBytes(s.PreparingBytes), formatElapsedMMSS(s.PreparingElapsed))
+			} else if s.PreparingTool != "" {
 				label = Translatef(s.Locale, "status.preparingToolElapsed", s.PreparingTool, formatBytes(s.PreparingBytes), formatElapsedMMSS(s.PreparingElapsed))
 			} else if s.PreparingElapsed > 0 || s.PreparingBytes > 0 {
 				label = Translatef(s.Locale, "status.preparingToolsElapsed", formatBytes(s.PreparingBytes), formatElapsedMMSS(s.PreparingElapsed))

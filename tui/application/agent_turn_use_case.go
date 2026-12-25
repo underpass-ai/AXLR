@@ -167,6 +167,9 @@ func rejectUnknown(ctx context.Context, s *domain.Session, admit headAdmission, 
 			continue
 		}
 		tool, args, known, resolveErr := ResolveToolCall(s.ToolSnapshot(), p.Call)
+		if p.Call.Name == HostCorrectCallName && known {
+			resolveErr = correctionRefusal(*s, p.Call, resolveErr)
+		}
 		if known && resolveErr == nil {
 			// The execution's policy answers before the mode and before
 			// any card: a forbidden call is refused outside the model.
@@ -188,6 +191,7 @@ func rejectUnknown(ctx context.Context, s *domain.Session, admit headAdmission, 
 							}
 						}
 					}
+					resolveErr = correctable(*s, tool, p.Call, args, resolveErr)
 				}
 			} else {
 				resolveErr = ModeDenial{Mode: s.Mode(), Reason: reason}

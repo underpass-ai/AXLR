@@ -126,7 +126,7 @@ Under the compact profile:
 |:--|:--|:--|
 | Tool calls per step | `turn_tool_calls` (32) | 16, or `turn_tool_calls` when smaller |
 | Model context | the window-derived budget | the smaller of that and 80 KiB ceiling, 56 KiB low watermark, 8 KiB per tool result, 4 KiB checkpoint |
-| Tools | six local tools and every host tool | the local tools (without `local_write` and `local_edit` in `reproduce`, `diagnose` and `brief`), `axlr_step_done`, `axlr_history`, and `axlr_judge` when Jev is on; a hidden tool called anyway is refused |
+| Tools | six local tools and every host tool | the local tools (without `local_write` and `local_edit` in `reproduce`, `diagnose` and `brief`), `axlr_step_done`, `axlr_history`, `axlr_correct_call` (not in those three), and `axlr_judge` when Jev is on; a hidden tool called anyway is refused |
 | `axlr_step_done` | one schema with every ceremony's fields | the current step's fields only |
 | Instructions | a description of the fields | under 500 bytes, leading with one exact example call; the guidance drops the plugin, history and self-repair paragraphs |
 | A malformed hand-back | refused | fields the step does not take are dropped and named in the reply (`ignored_fields`); a `check_command`, or its `args`, sent as one string is split on spaces unless it holds shell syntax, and still reaches the approval card |

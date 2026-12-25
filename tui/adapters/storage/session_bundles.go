@@ -47,7 +47,7 @@ func (SessionBundles) Encode(session domain.Session, meta application.SessionBun
 		bundle.Instance = &sessionInstance{Version: sessionInstanceVersion, Instance: instance.Instance, Turns: instance.Turns, Fence: instance.Fence, TurnIndex: instance.TurnIndex, ClaimRequests: instance.ClaimRequests, ClaimCost: instance.ClaimCost, Closed: instance.Closed, LastRecord: instance.LastRecord, Unavailable: instance.Unavailable, Pending: instance.Pending, Recalled: instance.Recalled, OperationID: instance.OperationID, ClaimAttempt: instance.ClaimAttempt, ClaimedAt: formatInstant(instance.ClaimedAt), LeaseMS: instance.LeaseMS, ReportedAt: formatInstant(instance.Reported), Reports: instance.Reports, Incarnation: instance.ClaimIncarnation, Recalled2: instance.RecalledMemories, Predecessor: string(instance.Predecessor)}
 	}
 	if notes := notesOf(state); !notes.empty() {
-		bundle.Console = &sessionConsole{Version: sessionConsoleVersion, StoppedCeremony: notes.StoppedCeremony, ChosenCeremony: notes.Chosen.Definition, ChosenVersion: notes.Chosen.Version, Lines: encodeConsoleLines(notes.Lines)}
+		bundle.Console = &sessionConsole{Version: sessionConsoleVersion, StoppedCeremony: notes.StoppedCeremony, ChosenCeremony: notes.Chosen.Definition, ChosenVersion: notes.Chosen.Version, Lines: encodeConsoleLines(notes.Lines), Corrections: encodeCorrections(notes.Corrections)}
 	}
 	// Arguments keep their bytes (<, > and &) as the store keeps them.
 	var out bytes.Buffer
@@ -105,7 +105,7 @@ func (SessionBundles) Decode(data []byte) (domain.Session, application.SessionBu
 	}
 	notes := consoleNotes{}
 	if console := bundle.Console; console != nil {
-		notes = consoleNotes{StoppedCeremony: console.StoppedCeremony, Chosen: domain.CeremonyChoice{Definition: console.ChosenCeremony, Version: console.ChosenVersion}, Lines: decodeConsoleLines(console.Lines)}
+		notes = consoleNotes{StoppedCeremony: console.StoppedCeremony, Chosen: domain.CeremonyChoice{Definition: console.ChosenCeremony, Version: console.ChosenVersion}, Lines: decodeConsoleLines(console.Lines), Corrections: decodeCorrections(console.Corrections)}
 	}
 	session, err := restoreSnapshot(bundle.Snapshot, false, times, domain.WorkMode(bundle.Mode), nil, instance, notes)
 	return session, meta, err

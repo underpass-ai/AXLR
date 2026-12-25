@@ -14,6 +14,8 @@ type ApprovalDialog struct {
 	Pending domain.PendingTool
 	Target  string
 	Details Transcript
+	// proposal compares a write with the one refused before it.
+	proposal proposalView
 }
 
 // NewApprovalDialog's details are the call's arguments; the card and the
