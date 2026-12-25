@@ -48,8 +48,11 @@ type Config struct {
 	TurnToolCalls *int                         `json:"turn_tool_calls,omitempty"`
 	MaxSessionUSD *float64                     `json:"max_session_usd,omitempty"`
 	Sandbox       *storage.ExecSandboxSettings `json:"sandbox,omitempty"`
-	KMP           EngineConfig                 `json:"kmp"`
-	MADE          EngineConfig                 `json:"made"`
+	// Approvals says what runs without an approver; empty leaves every
+	// call but the loop's own reads to one.
+	Approvals ApprovalConfig `json:"approvals,omitzero"`
+	KMP       EngineConfig   `json:"kmp"`
+	MADE      EngineConfig   `json:"made"`
 }
 
 func LoadConfig(path string) (Config, error) {
@@ -91,6 +94,9 @@ func (c Config) Settings(file storage.UserSettings) (storage.UserSettings, error
 	return file, file.Validate()
 }
 
+// pluginIDs are the plugins the service registers.
+func (c Config) pluginIDs() []string { return []string{"kmp", "made"} }
+
 // AllowsModel reports a model allowed_models admits.
 func (c Config) AllowsModel(model root.ModelID) bool {
 	return len(c.AllowedModels) == 0 || slices.Contains(c.AllowedModels, string(model))
@@ -108,6 +114,9 @@ func (c Config) Validate() error {
 		allowed[model] = true
 	}
 	if _, err := c.Settings(storage.DefaultUserSettings()); err != nil {
+		return err
+	}
+	if err := c.Approvals.validate(c.pluginIDs()); err != nil {
 		return err
 	}
 	if c.APIListen == "" || c.ProbeListen == "" {

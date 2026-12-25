@@ -1,6 +1,6 @@
 # HTTP, gRPC and MCP service parity
 
-`axlr-serve` exposes one inventory of 25 capabilities through HTTP operations,
+`axlr-serve` exposes one inventory of 26 capabilities through HTTP operations,
 gRPC and Streamable HTTP MCP. They share the existing session store, journal,
 tool resolver, approval policy, audit trail and idempotency store. Existing
 REST `/v1` routes remain available.
@@ -59,6 +59,7 @@ are the same values returned by the REST API.
 | `SetSessionMode` | `axlr_set_session_mode` | `session_id`, `mode`, `expected_revision` | Set `normal`, `review`, `writer` or `research`, between turns |
 | `GetLimits` | `axlr_get_limits` | `session_id` | Read the session's limits and known cost |
 | `GrantSessionBudget` | `axlr_grant_session_budget` | `session_id`, `usd`, `idempotency_key` | Allow more dollars than `max_session_usd` (`approver`), audited |
+| `GetApprovalPolicy` | `axlr_get_approval_policy` | — | Read which tools run without an approver |
 | `ListTools` | `axlr_list_tools` | — | List identities/schemas; optional `origin` is `local` or `mcp` |
 | `CreateToolCall` | `axlr_create_tool_call` | `tool`, `arguments`, `idempotency_key` | Create an exact registered call intent |
 | `GetToolCall` | `axlr_get_tool_call` | `call_id` | Read durable status/result |
@@ -152,7 +153,7 @@ window as HTTP before closing them.
 
 ## Verification
 
-`tui/service/transport_parity_test.go` exercises all 25 verbs over real mTLS HTTP,
+`tui/service/transport_parity_test.go` exercises all 26 verbs over real mTLS HTTP,
 gRPC and MCP with fake model/tool ports. It checks colliding plugin names,
 cross-transport approval/replay executing once, ordered events and MCP live
 progress, roles/unmapped certificates, exact uint64 values, proto/catalogue

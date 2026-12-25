@@ -373,6 +373,9 @@ func (s *Server) journalDecision(id, op string, session domain.Session) {
 // journals nothing: journalDecision writes approval.required once the
 // operation has ended at a decision.
 func (s *Server) recordApplicationEvent(id, op, actor, request string, e application.Event, session *domain.Session) error {
+	if e.Kind == application.EventToolExecutionStarted {
+		return s.recordAutomaticApproval(id, op, actor, request, e.Tool, session)
+	}
 	kind := ""
 	var payload any = map[string]any{}
 	switch e.Kind {

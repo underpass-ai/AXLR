@@ -43,7 +43,7 @@ func EngineRegistrations(cfg Config) ([]plugins.Registration, []domain.PluginPro
 			return nil, nil, err
 		}
 		registrations = append(registrations, registration)
-		profiles = append(profiles, domain.PluginProfile{ID: item.id, Name: root.Text(item.id), Purpose: item.purpose, Approval: domain.ApprovalManual})
+		profiles = append(profiles, domain.PluginProfile{ID: item.id, Name: root.Text(item.id), Purpose: item.purpose, Approval: cfg.Approvals.plugin(item.id)})
 	}
 	return registrations, profiles, nil
 }

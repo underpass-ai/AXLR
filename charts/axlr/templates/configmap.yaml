@@ -13,6 +13,9 @@ data:
     {{- $_ := set $config "turn_tool_calls" .Values.limits.turnToolCalls }}
     {{- $_ := set $config "max_session_usd" .Values.limits.maxSessionUSD }}
     {{- $_ := set $config "sandbox" (dict "mode" .Values.sandbox.mode) }}
+    {{- with .Values.approvals }}
+    {{- $_ := set $config "approvals" . }}
+    {{- end }}
     {{- with .Values.model.allowed }}
     {{- $_ := set $config "allowed_models" . }}
     {{- end }}

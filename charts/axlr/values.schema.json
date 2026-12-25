@@ -12,6 +12,7 @@
     "model": {"type":"object","required":["apiKey"],"properties":{"apiKey":{"$ref":"#/definitions/secret"},"allowed":{"type":"array","uniqueItems":true,"items":{"type":"string","minLength":1}}}},
     "limits": {"type":"object","additionalProperties":false,"properties":{"turnToolCalls":{"type":"integer","minimum":8,"maximum":256},"maxSessionUSD":{"type":"number","minimum":0,"maximum":10000}}},
     "sandbox": {"type":"object","additionalProperties":false,"properties":{"mode":{"enum":["off","auto","required"]}}},
+    "approvals": {"type":"object","additionalProperties":false,"properties":{"plugins":{"type":"object","additionalProperties":{"enum":["manual","auto"]}},"local_tools":{"type":"object","additionalProperties":false,"patternProperties":{"^local_(read|search|list|write|edit|exec)$":{"enum":["manual","auto"]}}},"allow_local_effects":{"type":"boolean"}}},
     "kmp": {"$ref":"#/definitions/engine"},
     "made": {"$ref":"#/definitions/engine"},
     "ingress": {"type":"object","properties":{"enabled":{"const":false}}}

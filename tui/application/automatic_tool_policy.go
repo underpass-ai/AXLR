@@ -108,6 +108,13 @@ func approvesInMode(policy ToolApprovalPolicyPort, mode domain.WorkMode, id doma
 	return automaticallyApproves(policy, id)
 }
 
+// ApprovesInNormalMode reports a call that runs without a card in a normal
+// session under this policy; with a nil policy, one that no policy decides,
+// such as a read of the workspace.
+func ApprovesInNormalMode(policy ToolApprovalPolicyPort, id domain.ToolIdentity, arguments root.JSONValue) bool {
+	return approvesInMode(policy, domain.ModeNormal, id, arguments)
+}
+
 // AlwaysAskPort names the destructive rules in force (settings
 // approvals.always_ask); a policy without it keeps every rule.
 type AlwaysAskPort interface {
