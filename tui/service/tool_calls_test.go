@@ -238,6 +238,10 @@ func TestExecuteAuditFailureNeverMarksCallRunning(t *testing.T) {
 	if call.Status != "pending_approval" || call.Decision != "approve" || call.Revision != 2 {
 		t.Fatalf("call that never ran is reported as status=%s revision=%d", call.Status, call.Revision)
 	}
+	// Whoever approved it reads that it runs, not that it still waits.
+	if status := directCallStatus(t, client, ts.URL, id); status != "running" {
+		t.Fatalf("an approved call reads %q", status)
+	}
 }
 
 // deadlineTool reports how long its context leaves the call to run.

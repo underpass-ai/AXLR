@@ -218,6 +218,16 @@ func (s *Server) finishOperation(id string) {
 	defer s.mu.Unlock()
 	delete(s.operations, id)
 }
+
+// finishWith journals the operation's last event and frees the session as
+// one step: whoever reads the event finds no operation in progress.
+func (s *Server) finishWith(id, op, kind string, payload any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, _ = s.events.Append(id, op, kind, payload)
+	delete(s.operations, id)
+}
+
 func (s *Server) cancelOperation(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

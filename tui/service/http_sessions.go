@@ -351,10 +351,9 @@ func (s *Server) runTurn(ctx context.Context, id, op, actor, request string, pro
 	lock := s.sessionLock(id)
 	lock.Lock()
 	defer lock.Unlock()
-	defer s.finishOperation(id)
 	session, err := s.loadSession(ctx, id)
 	if err != nil {
-		_, _ = s.events.Append(id, op, "operation.failed", map[string]string{"code": "storage_error"})
+		s.finishWith(id, op, "operation.failed", map[string]string{"code": "storage_error"})
 		return
 	}
 	session.SetServiceMetadata(session.Export().Owner, session.Export().Revision, op)
@@ -363,43 +362,58 @@ func (s *Server) runTurn(ctx context.Context, id, op, actor, request string, pro
 		// Saved with the ceremony's first step, or not at all: a ceremony
 		// that cannot begin leaves the session in its mode.
 		if err := session.SetMode(ceremony); err != nil {
-			_, _ = s.events.Append(id, op, "operation.failed", correlated(map[string]any{"code": "operation_failed"}, &session))
+			s.finishWith(id, op, "operation.failed", correlated(map[string]any{"code": "operation_failed"}, &session))
 			return
 		}
 	}
 	err = errors.Join(s.deps.Start.Execute(ctx, &session, prompt, batch.Emit), batch.Flush())
 	if capped, ok := application.IsContextCap(err); ok {
 		s.continueCapped(capped, op, actor, request)
+		s.finishOperation(id)
 		return
 	}
 	s.journalSpentLimit(id, op, err, &session)
-	if err != nil && !budgetStopped(err) {
-		_, _ = s.events.Append(id, op, "operation.failed", correlated(map[string]any{"code": "operation_failed", "result": s.executionResult(session, "operation_failed")}, &session))
-		return
-	}
-	s.journalDecision(id, op, session)
+	s.endOperation(id, op, batch.ended, err, &session)
 }
 
-// journalDecision journals approval.required when the operation ended
-// with a call waiting for a decision. The loop's approval state comes
-// before its policy approves a call by itself, so only the operation's
-// end tells a call that waits from one that runs.
-func (s *Server) journalDecision(id, op string, session domain.Session) {
-	if session.Status() != domain.StatusApproval || len(session.Pending()) == 0 {
+// endOperation journals the one event that ends an operation and lets the
+// session take the next, in one step: a client that reads the event can send
+// its next turn at once. Nothing touches s.operations for this session after
+// it, or the next operation would lose its entry. ended is the state the last turn stopped in and err
+// what the use case returned.
+//
+//   - operation.failed: the operation failed, whatever state it left the turn
+//     in; a budget's end is no failure, nor is a cancellation.
+//   - approval.required: a call waits for a decision. The loop's approval
+//     state comes before its policy approves a call by itself, so only the
+//     operation's end tells a call that waits from one that runs.
+//   - turn.completed, turn.interrupted: the last turn ended so.
+//
+// The last three carry the execution's result read from session.
+func (s *Server) endOperation(id, op string, ended domain.SessionStatus, err error, session *domain.Session) {
+	switch cancelled := errors.Is(err, context.Canceled); {
+	case err != nil && !budgetStopped(err) && !cancelled:
+		s.finishWith(id, op, "operation.failed", correlated(map[string]any{"code": "operation_failed", "result": s.executionResult(*session, "operation_failed")}, session))
+		return
+	case cancelled && session.Status() != domain.StatusComplete:
+		ended = domain.StatusInterrupted
+	case session.Status() == domain.StatusApproval && len(session.Pending()) > 0:
+		ended = domain.StatusApproval
+	}
+	kind := map[domain.SessionStatus]string{domain.StatusApproval: "approval.required", domain.StatusComplete: "turn.completed", domain.StatusInterrupted: "turn.interrupted"}[ended]
+	if kind == "" {
+		s.finishOperation(id)
 		return
 	}
-	payload := map[string]any{"status": domain.StatusApproval}
-	if result := s.executionResult(session, ""); result != nil {
+	payload := map[string]any{"status": ended}
+	if result := s.executionResult(*session, ""); result != nil {
 		payload["result"] = result
 	}
-	_, _ = s.events.Append(id, op, "approval.required", correlated(payload, &session))
+	s.finishWith(id, op, kind, correlated(payload, session))
 }
 
-// recordApplicationEvent journals one event of the loop. The state event
-// that ends a turn (the answer, an interruption) carries the execution's
-// result read from session, when the batcher has it. The approval state
-// journals nothing: journalDecision writes approval.required once the
-// operation has ended at a decision.
+// recordApplicationEvent journals one event of the loop. A state event
+// journals nothing: endOperation writes the one that ends the operation.
 func (s *Server) recordApplicationEvent(id, op, actor, request string, e application.Event, session *domain.Session) error {
 	if e.Kind == application.EventToolExecutionStarted {
 		return s.recordAutomaticApproval(id, op, actor, request, e.Tool, session)
@@ -437,19 +451,6 @@ func (s *Server) recordApplicationEvent(id, op, actor, request string, e applica
 			fields["error"] = e.FinalCheck.Error
 		}
 		payload = fields
-	case application.EventState:
-		switch e.State {
-		case domain.StatusComplete:
-			kind = "turn.completed"
-		case domain.StatusInterrupted:
-			kind = "turn.interrupted"
-		}
-		payload = map[string]any{"status": e.State}
-		if kind != "" && session != nil {
-			if result := s.executionResult(*session, ""); result != nil {
-				payload = map[string]any{"status": e.State, "result": result}
-			}
-		}
 	}
 	if kind == "" {
 		return nil
@@ -657,15 +658,14 @@ func (s *Server) runApproval(ctx context.Context, id, op, actor, request string,
 	lock := s.sessionLock(id)
 	lock.Lock()
 	defer lock.Unlock()
-	defer s.finishOperation(id)
 	session, err := s.loadSession(ctx, id)
 	if err != nil {
-		_, _ = s.events.Append(id, op, "operation.failed", map[string]string{"code": "storage_error"})
+		s.finishWith(id, op, "operation.failed", map[string]string{"code": "storage_error"})
 		return
 	}
 	if session.Status() == domain.StatusInterrupted && len(session.Pending()) > 0 {
 		if err := session.ResumePending(); err != nil {
-			_, _ = s.events.Append(id, op, "operation.failed", correlated(map[string]any{"code": "operation_failed"}, &session))
+			s.finishWith(id, op, "operation.failed", correlated(map[string]any{"code": "operation_failed"}, &session))
 			return
 		}
 	}
@@ -673,11 +673,7 @@ func (s *Server) runApproval(ctx context.Context, id, op, actor, request string,
 	batch := newEventBatcher(s, id, op, actor, request, &session)
 	err = errors.Join(s.deps.Resolve.Execute(ctx, &session, call, decision, batch.Emit), batch.Flush())
 	s.journalSpentLimit(id, op, err, &session)
-	if err != nil && !budgetStopped(err) {
-		_, _ = s.events.Append(id, op, "operation.failed", correlated(map[string]any{"code": "operation_failed", "result": s.executionResult(session, "operation_failed")}, &session))
-		return
-	}
-	s.journalDecision(id, op, session)
+	s.endOperation(id, op, batch.ended, err, &session)
 }
 
 func (s *Server) handleCancel(w http.ResponseWriter, r *http.Request) {

@@ -31,6 +31,16 @@ type toolCall struct {
 	Install *catalogInstall `json:"install,omitempty"`
 }
 
+// shown is the status a client reads: a call approved and not yet begun runs
+// already for whoever decided it. The stored one tells recovery whether the
+// tool may have started.
+func (c toolCall) shown() string {
+	if c.Status == "pending_approval" && c.Decision == "approve" {
+		return "running"
+	}
+	return c.Status
+}
+
 type callStore struct {
 	mu  sync.Mutex
 	dir string

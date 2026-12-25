@@ -354,7 +354,7 @@ The result lists every artifact of the sessions the execution spanned, in delive
 Where the result is:
 
 - `axlr-tui --exec --json` and `--decide --json` end with one line `{"type":"result","result":{…}}`, after the `completed`, `decision.required` or `failed` line and the [receipt](#receipt) line (a budget's end is a `failed` line with the budget's error, then the receipt, then the result with `budget_exceeded`). Without `--json`, stdout is the answer and the exit code the status.
-- `axlr-serve` puts it in `GetSession` (`result`, null until a turn ends) and in the payload of the event that ends a turn: `approval.required`, `turn.completed`, `turn.interrupted` (the answer's end, a cancellation, a budget's end) or `operation.failed`. The service's `error` is the operation's error code, never its message; a budget's `error` is the budget's own text. One exception: the `turn.interrupted` the service journals at start, for a session a crash left running, carries the status alone; read that session's result from `GetSession`.
+- `axlr-serve` puts it in `GetSession` (`result`, null until a turn ends) and in the payload of the event that ends a turn: `approval.required`, `turn.completed`, `turn.interrupted` (the answer's end, a cancellation, a budget's end) or `operation.failed`. The service's `error` is the operation's error code, never its message; a budget's `error` is the budget's own text. An operation ends in exactly one of the four, its last event but for `session.closed`, and the session takes its next turn as soon as that event can be read (since 25 December 2026; until then a Jev follow-up journaled a second `turn.completed`, a cancellation or a failure two ends, and a turn sent after the first was refused with `409`). One exception to the payload: the `turn.interrupted` or `turn.completed` the service journals at start, for a session a crash left without its end, carries the status alone; read that session's result from `GetSession`.
 
 ## Receipt
 
@@ -427,8 +427,8 @@ Where the receipt is:
 | `session.continued` | `session.continued` | The context cap opened a successor |
 | `jev.final_check` | `jev.final_check` | Jev's final check of an answer that was due ended: `status` `passed`, `doubted` (the model gets one follow-up), `failed` (with its `error`; the answer stands unchecked) or `skipped` with its `reason` (`tool_calls_spent`, `model_requests_spent`, `person_decided`, `jev_refused`, `requests_on_host`, `evidence_too_large`, `evidence_unreadable`). Until 19 December 2026 a skip left no line (issue #315) |
 | `decision.required` | `approval.required` | A call waits |
-| `completed` | `turn.completed` | The answer ended the turn |
-| `failed` | `turn.interrupted`, `operation.failed` | The turn stopped or failed, or the budget ended it |
+| `completed` | `turn.completed` | The answer ended the operation, Jev's final check and its follow-up included |
+| `failed` | `turn.interrupted`, `operation.failed` | The turn was cancelled or the budget ended it (`turn.interrupted`), or it failed (`operation.failed`) |
 | `receipt` | (in `GetSession`) | The execution ended: its receipt, before the result |
 | `result` | (in the payload above) | The execution ended |
 
