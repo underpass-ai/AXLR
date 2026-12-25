@@ -201,10 +201,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	catalog := axlr.ToolCatalog{Plugins: manager, Profiles: pluginManager.Profiles, RequireWhy: true, Surfaces: ceremonyhost.Surface}
+	approvals := cfg.Approvals.Policy(pluginManager)
 	deps := service.Dependencies{
-		Start:   application.StartTurnUseCase{Catalog: catalog, Continue: continuation, Tools: runner, Approval: pluginManager},
-		Resolve: application.ResolveToolUseCase{Validation: validator, Tools: runner, Approval: pluginManager, Continue: continuation},
-		Catalog: catalog, Tools: runner, Approval: pluginManager, Validation: validator,
+		Start:   application.StartTurnUseCase{Catalog: catalog, Continue: continuation, Tools: runner, Approval: approvals},
+		Resolve: application.ResolveToolUseCase{Validation: validator, Tools: runner, Approval: approvals, Continue: continuation},
+		Catalog: catalog, Tools: runner, Approval: approvals, Validation: validator,
 		Ready:        service.EngineReadiness(manager, key),
 		ProbeSandbox: sandboxes.Probe,
 		Routing:      defaultRouting,

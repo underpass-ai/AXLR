@@ -313,6 +313,38 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/SessionLimits'}
         default: {$ref: '#/components/responses/Error'}
+  /v1/approval-policy:
+    get:
+      operationId: getApprovalPolicy
+      description: Requires session_client or admin. The approval policy in force, set in the service configuration (approvals); there is no operation to change it.
+      responses:
+        '200':
+          description: What runs without an approver.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [local_tools, plugins, always_ask]
+                properties:
+                  local_tools:
+                    type: array
+                    items:
+                      type: object
+                      required: [tool, session, direct]
+                      properties:
+                        tool: {type: string}
+                        session: {$ref: '#/components/schemas/ApprovalMode'}
+                        direct: {$ref: '#/components/schemas/ApprovalMode'}
+                  plugins:
+                    type: array
+                    items:
+                      type: object
+                      required: [plugin_id, approval]
+                      properties:
+                        plugin_id: {type: string}
+                        approval: {$ref: '#/components/schemas/ApprovalMode'}
+                  always_ask: {type: array, items: {type: string}, description: Rules of local commands that wait for an approver even when local_exec is auto.}
+        default: {$ref: '#/components/responses/Error'}
   /v1/tools:
     get:
       operationId: listTools
@@ -385,7 +417,7 @@ paths:
         default: {$ref: '#/components/responses/Error'}
   /v1/operations/{verb}:
     parameters:
-      - {name: verb, in: path, required: true, schema: {type: string, enum: [Read, Write, Edit, Exec, ListPlugins, CallPlugin, CreateSession, GetSession, StartTurn, StreamEvents, DecideSessionTool, CancelSessionTurn, CloseSession, ListSessions, SetSessionTitle, ChangeSessionModel, SetSessionMode, GetLimits, GrantSessionBudget, ListTools, CreateToolCall, GetToolCall, DecideToolCall, Liveness, Readiness]}}
+      - {name: verb, in: path, required: true, schema: {type: string, enum: [Read, Write, Edit, Exec, ListPlugins, CallPlugin, CreateSession, GetSession, StartTurn, StreamEvents, DecideSessionTool, CancelSessionTurn, CloseSession, ListSessions, SetSessionTitle, ChangeSessionModel, SetSessionMode, GetLimits, GrantSessionBudget, GetApprovalPolicy, ListTools, CreateToolCall, GetToolCall, DecideToolCall, Liveness, Readiness]}}
     post:
       operationId: invokeOperation
       description: >-
@@ -497,6 +529,10 @@ components:
       type: string
       enum: [normal, review, writer, research]
       description: How the session works, normal by default. A mode is a policy over the tools, not a sandbox; the modes that start a ceremony are not accepted here.
+    ApprovalMode:
+      type: string
+      enum: [manual, auto]
+      description: Whether a call waits for an approver (manual) or runs at once (auto).
     SessionLimits:
       type: object
       required: [session_id, turn_tool_calls, max_session_usd, granted_usd, limit_usd, spent_usd, exhausted, requests, requests_without_cost]

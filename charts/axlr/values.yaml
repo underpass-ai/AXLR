@@ -34,6 +34,10 @@ limits:
 # security context forbids it: required refuses every local command here.
 sandbox:
   mode: "off"
+# What runs without an approver (docs/api.md, "Automatic approvals"); empty
+# is all manual. The keys are the service configuration's: plugins,
+# local_tools and allow_local_effects.
+approvals: {}
 kmp:
   endpoint: ""
   tls:

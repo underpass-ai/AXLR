@@ -104,7 +104,7 @@ func (s *Server) handleCreateToolCall(w http.ResponseWriter, r *http.Request) {
 		writeError(w, requestID(r), 422, "invalid_arguments", "arguments do not match the tool schema")
 		return
 	}
-	auto := s.deps.Approval != nil && s.deps.Approval.AutoApproves(selected.Identity)
+	auto := s.directCallRuns(selected.Identity, args)
 	if auto && s.deps.Tools == nil {
 		writeError(w, requestID(r), 503, "tool_unavailable", "tool executor is unavailable")
 		return
@@ -140,7 +140,11 @@ func (s *Server) handleCreateToolCall(w http.ResponseWriter, r *http.Request) {
 	}
 	// The audit record is synced before the call exists; a claim without a call
 	// becomes a cancelled intent on restart.
-	if err := s.audit.Append(auditRecord{Principal: principal(r).ID, RequestID: requestID(r), Action: "tool_call.create", Tool: call.Tool, Decision: call.Decision, Status: call.Status, CallID: call.ID}); err != nil {
+	decision := call.Decision
+	if auto {
+		decision = string(domain.DecisionAutoApprove)
+	}
+	if err := s.audit.Append(auditRecord{Principal: principal(r).ID, RequestID: requestID(r), Action: "tool_call.create", Tool: call.Tool, Decision: decision, Status: call.Status, CallID: call.ID}); err != nil {
 		writeError(w, requestID(r), 500, "storage_error", "unable to audit call intent")
 		return
 	}
