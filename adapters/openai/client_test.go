@@ -158,7 +158,7 @@ func TestRequestMapsItemsToolsAndReasoning(t *testing.T) {
 		  {"type":"function_call","call_id":"call_1","name":"read","arguments":"{\"path\":\"a\"}"},
 		  {"type":"function_call_output","call_id":"call_1","output":"one"}
 		],
-		"tools":[{"type":"function","name":"read","description":"Read a file","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}]
+		"tools":[{"type":"function","name":"read","description":"Read a file","parameters":{"type":"object","properties":{"path":{"type":"string"}}},"strict":false}]
 	}`))
 	if !reflect.DeepEqual(body, want) {
 		t.Fatalf("request\n%s\nwant\n%v", sent, want)
