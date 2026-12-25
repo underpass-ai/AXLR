@@ -120,6 +120,22 @@ func TestPlanWithNoPlanRunningShowsThePlansAndArmsOnlyOnN(t *testing.T) {
 	}
 }
 
+// A message typed over the panel is kept whole, its first letter too, and
+// does not become a brief: only n arms plan mode.
+func TestAMessageTypedOverThePlansPanelReachesTheComposer(t *testing.T) {
+	for _, text := range []string{"hola", "refactor", "/mcp"} {
+		m := planModel(t, &fakePlans{})
+		m = runSlash(m, "/plan")
+		for _, r := range text {
+			m = update(m, typed(r))
+		}
+		if draft := m.Composer.Input.Value(); m.overlay != "" || draft != text || m.Header.State.Mode == domain.ModePlan {
+			t.Fatalf("typed %q: draft %q, overlay %q, mode %q", text, draft, m.overlay, m.Header.State.Mode)
+		}
+		m.zones.Close()
+	}
+}
+
 func TestThePlansPanelShowsRecentPlansWithTheirOutcome(t *testing.T) {
 	done := samplePlan(domain.PlanDone)
 	done.ID, done.Brief = "add-a-func-dce953", "add buildinfo.Short() with a table test"

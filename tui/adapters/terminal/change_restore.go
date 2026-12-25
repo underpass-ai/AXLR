@@ -217,7 +217,10 @@ func (t Theme) counted(label string, n int) string {
 	return t.Tf(label, n)
 }
 
-// answerUndo takes the key that answers /undo's question: y undoes.
+// answerUndo takes the key that answers /undo's question: y undoes, n keeps
+// the files, and any other character keeps them too and starts the next
+// message. On 25 December 2026 the "/" of a second command was taken as the
+// answer, and "undo" went to the model as a prompt.
 func (m AppModel) answerUndo(k tea.KeyPressMsg) (AppModel, tea.Cmd) {
 	m.undoAsking = false
 	refs := m.undoRefs
@@ -225,6 +228,11 @@ func (m AppModel) answerUndo(k tea.KeyPressMsg) (AppModel, tea.Cmd) {
 	forget := k.String() == "f" && len(refs) > 0 && m.deps.MemoryForget != nil
 	if k.String() != "y" && !forget {
 		m.Status.Notice = m.Theme.T("undo.kept")
+		if writes(k) && k.String() != "n" && k.String() != "N" {
+			next, cmd := m.typeIntoComposer(k)
+			next.Status.Notice = m.Theme.T("undo.kept")
+			return next, cmd
+		}
 		return m, nil
 	}
 	if m.Busy {

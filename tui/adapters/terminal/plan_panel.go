@@ -165,7 +165,10 @@ func planPanelContent(records []domain.PlanRecord, theme Theme, now time.Time) s
 }
 
 // planKey handles the panel's keys: r runs again an interrupted plan, n
-// starts a new one.
+// starts a new one. Another letter with nothing to scroll starts the message
+// the person is writing: the panel closes and it goes to the composer. Plan
+// mode stays as it was, for only n turns a prompt into a brief. On 25
+// December 2026 a message typed over the panel lost its letters.
 func (m AppModel) planKey(k tea.KeyPressMsg) (AppModel, tea.Cmd) {
 	switch k.String() {
 	case "r":
@@ -179,14 +182,33 @@ func (m AppModel) planKey(k tea.KeyPressMsg) (AppModel, tea.Cmd) {
 				return m.refreshPlanPanel(), nil
 			}
 		}
-		m.Status.Error = m.Theme.T("plans.nothingInterrupted")
-		return m, nil
+		if len(m.PlanPanel.Records) > 0 {
+			m.Status.Error = m.Theme.T("plans.nothingInterrupted")
+			return m, nil
+		}
 	case "n":
 		m.overlay = ""
 		return m.armPlanMode()
 	}
+	if writes(k) && m.Info.Viewport.AtTop() && m.Info.Viewport.AtBottom() {
+		m.overlay = ""
+		return m.typeIntoComposer(k)
+	}
 	m.Info.Viewport, _ = m.Info.Viewport.Update(k)
 	return m, nil
+}
+
+// writes says whether k types a character.
+func writes(k tea.KeyPressMsg) bool { return k.Text != "" && k.Mod&^tea.ModShift == 0 }
+
+// typeIntoComposer hands k to the composer, once what took the keys before
+// it has let go.
+func (m AppModel) typeIntoComposer(k tea.KeyPressMsg) (AppModel, tea.Cmd) {
+	next, cmd := m.Update(k)
+	if model, ok := next.(AppModel); ok {
+		return model, cmd
+	}
+	return m, cmd
 }
 
 // armPlanMode sets plan mode for the next prompt and says so: the next
