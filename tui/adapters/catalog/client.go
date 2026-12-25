@@ -33,11 +33,14 @@ type Catalog struct {
 	Name, URL, PublicKey, APIURL string
 }
 
-// Bounds of what the client reads: an index, a manifest, one file.
+// Bounds of what the client reads: an index, a manifest, one file (the
+// registry publishes files of up to 256 KiB; until 25 December 2026 the
+// client stopped at 64 KiB, and seven tools of the official catalog could
+// not be installed).
 const (
 	maxIndexBytes    = 4 << 20
 	maxManifestBytes = 64 << 10
-	maxFileBytes     = 64 << 10
+	maxFileBytes     = application.MaxCatalogFileBytes
 	// DefaultMaxAge is how old a cached index may be before a listing
 	// fetches it again.
 	DefaultMaxAge = 24 * time.Hour

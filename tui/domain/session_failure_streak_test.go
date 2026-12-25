@@ -36,7 +36,7 @@ func TestToolFailureStreakCountsAlikeFailuresOfTheTurn(t *testing.T) {
 	must(t, s.Note(BudgetNotePrefix+" 6 tool calls left of this turn's 32."))
 	failing(t, &s, "c3", "project:dev.void3", refusal("c3", "project:dev.void3"))
 	streak := s.ToolFailureStreak()
-	if streak.Count != 3 || streak.Tool != "read" || streak.Failure != "name about as one of project:dev.a: project:dev.void3 is another's" {
+	if streak.Count != 3 || !streak.Varied || streak.Tool != "read" || streak.Failure != "name about as one of project:dev.a: project:dev.void3 is another's" {
 		t.Fatalf("%+v", streak)
 	}
 	// Another failure starts a new streak.
@@ -56,7 +56,7 @@ func TestToolFailureStreakCountsAlikeFailuresOfTheTurn(t *testing.T) {
 	}
 	failing(t, &s, "c7", "x", "plain trouble")
 	failing(t, &s, "c8", "x", " plain trouble ")
-	if streak := s.ToolFailureStreak(); streak.Count != 2 || streak.Failure != "plain trouble" {
+	if streak := s.ToolFailureStreak(); streak.Count != 2 || streak.Varied || streak.Failure != "plain trouble" {
 		t.Fatalf("%+v", streak)
 	}
 	// A call that worked ends it.
@@ -84,6 +84,11 @@ func TestToolFailureStreakErrorFailsTheExecution(t *testing.T) {
 	result := NewExecutionResult(s, errors.Join(stop, errors.New("saved")))
 	if result.Status != ExecutionFailed || !strings.HasPrefix(result.Error, "tool loop: axlr_remember failed 3 times in a row with the same error, so the run stopped: leave about out") {
 		t.Fatalf("%+v", result)
+	}
+	// Refusals that quote another name each time are not "the same error".
+	varied := &ToolFailureStreakError{Tool: "axlr_tools", Count: 3, Failure: `no tool "b"`, Varied: true}
+	if text := varied.Error(); text != `tool loop: axlr_tools failed 3 times in a row with the same kind of error, so the run stopped; the last: no tool "b"` {
+		t.Fatal(text)
 	}
 	if receipt := NewExecutionReceipt(result, []ReceiptSession{{Session: s}}); receipt.Status != ExecutionFailed || receipt.Error != result.Error {
 		t.Fatalf("%+v", receipt)

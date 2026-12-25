@@ -301,6 +301,28 @@ func discoverySnapshot(s domain.Session) []domain.AvailableTool {
 	return out
 }
 
+// withheldTool is the tool an axlr_tools call names that the console has and
+// this session may not use, or "" for any other call. On 25 December 2026 a
+// run with --policy observe read "unknown registered plugin tool" for
+// local_write, and asked for it again until the run stopped.
+func withheldTool(s domain.Session, arguments root.JSONValue) string {
+	args, err := decodeHostArguments(arguments, "query", "name", "path", "limit", "offset")
+	if err != nil {
+		return ""
+	}
+	var name string
+	if json.Unmarshal(args["name"], &name) != nil || name == "" {
+		return ""
+	}
+	if _, offered, err := hostFindTool(discoverySnapshot(s), root.ToolName(name)); err != nil || offered {
+		return ""
+	}
+	if _, exists, err := hostFindTool(s.ToolSnapshot(), root.ToolName(name)); err != nil || !exists {
+		return ""
+	}
+	return name
+}
+
 // directTool reports a local or host tool, which the model calls by its own
 // name.
 func directTool(tool domain.AvailableTool) bool {

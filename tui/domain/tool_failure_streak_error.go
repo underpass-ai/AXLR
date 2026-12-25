@@ -16,8 +16,13 @@ type ToolFailureStreakError struct {
 	Tool    axlr.ToolName
 	Count   int
 	Failure string
+	// Varied reports errors that differ in the values they quote.
+	Varied bool
 }
 
 func (e *ToolFailureStreakError) Error() string {
+	if e.Varied {
+		return fmt.Sprintf("tool loop: %s failed %d times in a row with the same kind of error, so the run stopped; the last: %s", e.Tool, e.Count, e.Failure)
+	}
 	return fmt.Sprintf("tool loop: %s failed %d times in a row with the same error, so the run stopped: %s", e.Tool, e.Count, e.Failure)
 }

@@ -68,7 +68,7 @@ func TestARunStopsAModelThatRepeatsTheSameFailure(t *testing.T) {
 		t.Fatalf("failure %q", stop.Failure)
 	}
 	result := domain.NewExecutionResult(s, err)
-	if result.Status != domain.ExecutionFailed || !strings.HasPrefix(result.Error, "tool loop: axlr_remember failed 3 times in a row with the same error") {
+	if result.Status != domain.ExecutionFailed || !strings.HasPrefix(result.Error, "tool loop: axlr_remember failed 3 times in a row with the same kind of error") {
 		t.Fatalf("result %+v", result)
 	}
 	// Every request offered axlr_remember with the abouts the policy

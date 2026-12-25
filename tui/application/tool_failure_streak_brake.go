@@ -19,7 +19,7 @@ func stopFailureStreak(ctx context.Context, store SessionStorePort, s *domain.Se
 	if streak.Count < limit {
 		return nil
 	}
-	stop := &domain.ToolFailureStreakError{Tool: streak.Tool, Count: streak.Count, Failure: streak.Failure}
+	stop := &domain.ToolFailureStreakError{Tool: streak.Tool, Count: streak.Count, Failure: streak.Failure, Varied: streak.Varied}
 	next := *s
 	if err := next.PauseTurn(); err != nil {
 		return joinCause(stop, err)

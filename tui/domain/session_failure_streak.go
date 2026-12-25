@@ -43,6 +43,7 @@ func (s Session) ToolFailureStreak() ToolFailureStreak {
 			if streak.Count == 0 {
 				streak, key = ToolFailureStreak{Tool: message.ToolCalls[0].Name, Failure: failure}, alike
 			}
+			streak.Varied = streak.Varied || failure != streak.Failure
 			streak.Count++
 		}
 	}
