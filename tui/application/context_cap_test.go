@@ -43,7 +43,7 @@ func TestRequestTokensCountsGuidanceToolsAndMessages(t *testing.T) {
 	if got < 140 || got > 170 || RequestTokens(nil, root.Message{}, nil, nil) != 0 {
 		t.Fatalf("tokens %d", got)
 	}
-	budget := cappedBudget(domain.CompactContextBudget())
+	budget := cappedBudget(domain.CompactContextBudget(), 0)
 	if budget.MaximumBytes() != domain.DefaultContextBudget().MaximumBytes() || budget.ToolResultBytes() != domain.CompactContextBudget().ToolResultBytes() {
 		t.Fatalf("capped budget %+v", budget)
 	}

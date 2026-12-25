@@ -21,6 +21,10 @@ type ModelContextWindowPort interface {
 // it rather than refused first. A ModelContextWindowPort may implement it.
 type ServedWindowPort interface {
 	ObserveServedWindow(root.ModelID, int)
+	// ServedContextCap is the cap, in tokens, of a request's whole context
+	// in a window of that size: what is left after the model's reserve for
+	// the reply.
+	ServedContextCap(root.ModelID, int) int
 }
 
 // sessionModel is the model a session's requests go to: a ceremony may ask

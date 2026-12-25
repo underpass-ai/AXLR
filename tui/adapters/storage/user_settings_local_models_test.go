@@ -299,3 +299,45 @@ func TestLocalModelEffort(t *testing.T) {
 		}
 	}
 }
+
+// max_output_tokens and its margin (issue #323) are read, and refused when
+// they would leave no room for the prompt.
+func TestLocalModelOutputReserve(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	store, err := NewUserSettingsStore(path, DefaultUserSettings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	load := func(local string) (UserSettings, error) {
+		if err := os.WriteFile(path, []byte(`{"local_models":[{"id":"x","url":"http://127.0.0.1:8080/v1","context_tokens":32768`+local+`}]}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return store.Load(context.Background())
+	}
+	for local, want := range map[string]int{
+		"":                          24576,
+		`,"max_output_tokens":4096`: 28160,
+		`,"max_output_tokens":4096,"context_margin_tokens":1024`: 27648,
+	} {
+		settings, err := load(local)
+		if err != nil {
+			t.Fatalf("%s: %v", local, err)
+		}
+		reserve, err := settings.LocalModels[0].OutputReserve()
+		if got := reserve.PromptCap(32768); err != nil || got != want {
+			t.Errorf("%s: cap %d, %v; want %d", local, got, err, want)
+		}
+	}
+	for local, want := range map[string]string{
+		`,"max_output_tokens":100`:                                "max_output_tokens must be at least 256",
+		`,"max_output_tokens":-1`:                                 "max_output_tokens must be at least 256",
+		`,"max_output_tokens":30000`:                              "must leave a quarter of context_tokens",
+		`,"context_margin_tokens":1024`:                           "needs max_output_tokens",
+		`,"max_output_tokens":4096,"context_margin_tokens":-1`:    "context_margin_tokens must be positive",
+		`,"max_output_tokens":4096,"context_margin_tokens":24576`: "must leave a quarter of context_tokens",
+	} {
+		if _, err := load(local); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", local, err)
+		}
+	}
+}
