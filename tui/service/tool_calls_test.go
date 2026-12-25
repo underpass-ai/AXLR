@@ -12,6 +12,7 @@ import (
 
 	root "github.com/underpass-ai/AXLR/domain"
 	axlrruntime "github.com/underpass-ai/AXLR/runtime"
+	"github.com/underpass-ai/AXLR/tui/adapters/axlr"
 	"github.com/underpass-ai/AXLR/tui/domain"
 )
 
@@ -107,8 +108,15 @@ func TestCallRecoveryNeverReexecutesApprovedEffect(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := "0123456789abcdef0123456789abcdef"
-	call := toolCall{ID: id, Owner: "alice", Tool: "local_write", Identity: identity, Args: []byte(`{"path":"x","content":"a","mode":"create"}`), Status: "pending_approval", Decision: "approve", Revision: 1}
+	call := toolCall{ID: id, Owner: "alice", Tool: "local_write", Identity: identity, Args: []byte(`{"path":"x","content":"a","mode":"create"}`), Status: "running", Decision: "approve", Revision: 1}
 	if err := store.Save(call); err != nil {
+		t.Fatal(err)
+	}
+	// Approved and never begun: it is saved as running before it starts, so
+	// it had no effect to be uncertain of.
+	waiting := call
+	waiting.ID, waiting.Status = "fedcba9876543210fedcba9876543210", "pending_approval"
+	if err := store.Save(waiting); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Recover(); err != nil {
@@ -120,6 +128,9 @@ func TestCallRecoveryNeverReexecutesApprovedEffect(t *testing.T) {
 	}
 	if loaded.Status != "uncertain" || loaded.Revision != 2 || loaded.Result == nil || !loaded.Result.Uncertain {
 		t.Fatalf("unsafe recovery: %+v", loaded)
+	}
+	if queued, err := store.Load(waiting.ID); err != nil || queued.Status != "cancelled" || queued.Revision != 2 || queued.Result == nil || queued.Result.Uncertain {
+		t.Fatalf("a call that never began: %+v %v", queued, err)
 	}
 	if err := store.Recover(); err != nil {
 		t.Fatal(err)
@@ -274,5 +285,78 @@ func TestApprovedExecRunsUnderItsOwnTimeout(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("tool did not run")
+	}
+}
+
+// queuedTool is an executor busy for a while: a call waits its turn, inside
+// Execute when nobody reserved it before.
+type queuedTool struct {
+	busy     time.Duration
+	reserved *bool
+	deadlineTool
+}
+
+func (q queuedTool) Reserve(ctx context.Context) (context.Context, func(), error) {
+	time.Sleep(q.busy)
+	*q.reserved = true
+	return ctx, func() {}, nil
+}
+
+func (q queuedTool) Execute(ctx context.Context, id domain.ToolIdentity, args root.JSONValue) (domain.ToolOutcome, error) {
+	if !*q.reserved {
+		time.Sleep(q.busy)
+	}
+	return q.deadlineTool.Execute(ctx, id, args)
+}
+
+// A call queued behind another has its whole time once it starts. Until 25
+// December 2026 its 30 seconds ran while it waited, and it ended uncertain
+// without having run.
+func TestAQueuedCallsDeadlineCountsFromItsStart(t *testing.T) {
+	s, ts, client, _ := testServer(t)
+	tool := queuedTool{busy: 3 * time.Second, reserved: new(bool), deadlineTool: deadlineTool{remaining: make(chan time.Duration, 1)}}
+	s.deps.Tools = tool
+	id := createDirectCall(t, client, ts.URL, `{"tool":"local_read","arguments":{"path":"sample.txt"}}`)
+	response := apiRequest(t, client, "POST", ts.URL+"/v1/tool-calls/"+id+"/decisions", `{"decision":"approve","expected_revision":1}`, "abcdef1234567890")
+	response.Body.Close()
+	select {
+	case remaining := <-tool.remaining:
+		if remaining <= directCallTimeout-2*time.Second {
+			t.Fatalf("a call that waited %v starts with %v left", tool.busy, remaining)
+		}
+	case <-time.After(eventually):
+		t.Fatal("tool did not run")
+	}
+}
+
+// A call still queued when the service stops never ran, and says so.
+func TestACallQueuedWhenTheServiceStopsIsCancelledNotUncertain(t *testing.T) {
+	s, ts, client, _ := testServer(t)
+	executor, err := axlrruntime.New(axlrruntime.Config{Root: s.Config.Workspace})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer executor.Close()
+	s.deps.Tools = axlr.ToolRunner{Executor: executor}
+	_, release, err := executor.Reserve(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	id := createDirectCall(t, client, ts.URL, `{"tool":"local_write","arguments":{"path":"never","mode":"create","content":"x"}}`)
+	response := apiRequest(t, client, "POST", ts.URL+"/v1/tool-calls/"+id+"/decisions", `{"decision":"approve","expected_revision":1}`, "abcdef1234567890")
+	response.Body.Close()
+	for len(s.directSlots) != 1 {
+		time.Sleep(time.Millisecond)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	call, err := s.calls.Load(id)
+	if err != nil || call.Status != "cancelled" || call.Result == nil || call.Result.Uncertain || !call.Result.IsError {
+		t.Fatalf("%+v %v", call, err)
+	}
+	if _, err := os.Stat(filepath.Join(s.Config.Workspace, "never")); !os.IsNotExist(err) {
+		t.Fatalf("the call ran: %v", err)
 	}
 }

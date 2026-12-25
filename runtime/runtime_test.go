@@ -500,3 +500,47 @@ func TestAnExecTimeoutWithoutProofOfTheStopStaysUnknown(t *testing.T) {
 		t.Fatalf("caller's deadline: %s %#v", r.Status, r.Output)
 	}
 }
+
+// A request queued behind another stops waiting when its caller gives up.
+// Until 25 December 2026 it waited for the other to end, past its deadline.
+func TestAQueuedRequestStopsWaitingWhenItsCallerGivesUp(t *testing.T) {
+	dir := t.TempDir()
+	e, err := newTestExecutor(t, Config{Root: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reserved, release, err := e.Reserve(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(path string) dto.Request {
+		return dto.Request{ProtocolVersion: 1, RequestID: "q", Tool: "write", Arguments: json.RawMessage(`{"path":"` + path + `","mode":"create","content":"x"}`)}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if r := e.Execute(ctx, write("queued")); r.Status != "cancelled" || r.Error == nil || r.Error.Code != "cancelled" {
+		t.Fatalf("%s %+v", r.Status, r.Error)
+	}
+	if _, _, err := e.Reserve(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a caller that gave up got the turn: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "queued")); !os.IsNotExist(err) {
+		t.Fatalf("the cancelled request ran: %v", err)
+	}
+	// Whoever holds the turn makes its requests, and then the others go on.
+	if r := e.Execute(reserved, write("reserved")); r.Status != "completed" {
+		t.Fatalf("%s %+v", r.Status, r.Error)
+	}
+	next := make(chan dto.Response, 1)
+	go func() { next <- e.Execute(context.Background(), write("next")) }()
+	select {
+	case r := <-next:
+		t.Fatalf("a request ran in another's turn: %s", r.Status)
+	case <-time.After(50 * time.Millisecond):
+	}
+	release()
+	release()
+	if r := <-next; r.Status != "completed" {
+		t.Fatalf("%s %+v", r.Status, r.Error)
+	}
+}

@@ -31,6 +31,14 @@ type toolCall struct {
 	Install *catalogInstall `json:"install,omitempty"`
 }
 
+// actor is who the audit names for a call's run.
+func (c toolCall) actor() string {
+	if c.Approver != "" {
+		return c.Approver
+	}
+	return c.Owner
+}
+
 // shown is the status a client reads: a call approved and not yet begun runs
 // already for whoever decided it. The stored one tells recovery whether the
 // tool may have started.
@@ -39,6 +47,14 @@ func (c toolCall) shown() string {
 		return "running"
 	}
 	return c.Status
+}
+
+// notStarted ends an approved call the service stopped before it began. Until
+// 25 December 2026 one that waited behind another command ended uncertain,
+// which asks an operator to look for an effect it cannot have had.
+func (c *toolCall) notStarted() {
+	c.Status = "cancelled"
+	c.Result = &domain.ToolOutcome{Content: "the service stopped before this call started; it did not run", IsError: true}
 }
 
 type callStore struct {
@@ -143,13 +159,19 @@ func (s *callStore) Recover() error {
 		if err != nil {
 			return err
 		}
-		if call.Status == "running" || (call.Status == "pending_approval" && call.Decision == "approve") {
+		switch {
+		case call.Status == "running":
 			call.Status = "uncertain"
-			call.Revision++
 			call.Result = &domain.ToolOutcome{Content: "execution state after restart is unknown", IsError: true, Uncertain: true}
-			if err := s.Save(call); err != nil {
-				return err
-			}
+		case call.Status == "pending_approval" && call.Decision == "approve":
+			// It is saved as running before its tool starts: this one waited.
+			call.notStarted()
+		default:
+			continue
+		}
+		call.Revision++
+		if err := s.Save(call); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -180,18 +202,61 @@ func directCallDeadline(call toolCall) time.Duration {
 	return max(timeout, directCallTimeout)
 }
 
-func (s *Server) runDirectCall(id string) {
-	select {
-	case s.directSlots <- struct{}{}:
-	case <-s.root.Done():
-		return
+// toolReserver is a tool executor that runs one call at a time and lets a
+// caller wait for its turn apart from the call, whose deadline then counts
+// from its start.
+type toolReserver interface {
+	Reserve(context.Context) (context.Context, func(), error)
+}
+
+// reserveTools waits for the executor's turn, for as long as the calls before
+// take: each has its own deadline. An installation runs no tool.
+func (s *Server) reserveTools(call toolCall) (context.Context, func(), error) {
+	if executor, ok := s.deps.Tools.(toolReserver); ok && call.Install == nil {
+		return executor.Reserve(s.root)
 	}
-	defer func() { <-s.directSlots }()
+	return s.root, func() {}, s.root.Err()
+}
+
+// cancelUnstarted ends an approved call that was still waiting when the
+// service stopped.
+func (s *Server) cancelUnstarted(id string) {
 	lock := s.callLock(id)
 	lock.Lock()
 	defer lock.Unlock()
 	call, err := s.calls.Load(id)
+	if err != nil || call.Status != "pending_approval" || call.Decision != "approve" {
+		return
+	}
+	call.notStarted()
+	call.Revision++
+	if s.audit.Append(auditRecord{Principal: call.actor(), RequestID: call.DecisionRequestID, Action: "tool_call.result", Tool: call.Tool, Decision: call.Decision, Status: call.Status, CallID: call.ID}) == nil {
+		_ = s.calls.Save(call)
+	}
+}
+
+func (s *Server) runDirectCall(id string) {
+	select {
+	case s.directSlots <- struct{}{}:
+	case <-s.root.Done():
+		s.cancelUnstarted(id)
+		return
+	}
+	defer func() { <-s.directSlots }()
+	call, err := s.calls.Load(id)
 	if err != nil {
+		return
+	}
+	turn, release, err := s.reserveTools(call)
+	if err != nil {
+		s.cancelUnstarted(id)
+		return
+	}
+	defer release()
+	lock := s.callLock(id)
+	lock.Lock()
+	defer lock.Unlock()
+	if call, err = s.calls.Load(id); err != nil {
 		return
 	}
 	if call.Status != "pending_approval" || call.Decision != "approve" {
@@ -201,10 +266,7 @@ func (s *Server) runDirectCall(id string) {
 	call.Status = "running"
 	call.Revision++
 	call.Result = &domain.ToolOutcome{Content: "tool execution started; effect unknown", IsError: true, Uncertain: true}
-	actor := call.Approver
-	if actor == "" {
-		actor = call.Owner
-	}
+	actor := call.actor()
 	// The execute record is synced before the call is reported as running.
 	if s.audit.Append(auditRecord{Principal: actor, RequestID: call.DecisionRequestID, Action: "tool_call.execute", Tool: call.Tool, Decision: call.Decision, Status: call.Status, CallID: call.ID}) != nil {
 		return
@@ -212,7 +274,7 @@ func (s *Server) runDirectCall(id string) {
 	if s.calls.Save(call) != nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(s.root, directCallDeadline(call))
+	ctx, cancel := context.WithTimeout(turn, directCallDeadline(call))
 	defer cancel()
 	args, err := root.NewJSONObject(call.Args)
 	if err != nil {
