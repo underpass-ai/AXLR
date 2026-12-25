@@ -146,11 +146,12 @@ func TestAnEmptyAlwaysAskIsKept(t *testing.T) {
 // An empty session leaves no file behind, whatever was kept beside it.
 func TestAnEmptySessionLeavesNoFile(t *testing.T) {
 	store, dir := openStore(t)
-	empty := fixture(t)
+	empty := limitedSession(t)
 	must(t, store.Save(context.Background(), empty))
-	for _, path := range store.sidecars(empty.ID()) {
-		must(t, os.WriteFile(path, []byte("{}"), 0o600))
+	if _, err := os.Stat(store.executionPath(empty.ID())); err != nil {
+		t.Fatal(err)
 	}
+	must(t, os.WriteFile(store.receiptPath(empty.ID()), []byte("{}\n"), 0o600))
 	must(t, store.Close())
 	left, err := filepath.Glob(filepath.Join(dir, string(empty.ID())+"*"))
 	must(t, err)
