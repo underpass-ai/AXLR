@@ -139,6 +139,18 @@ func TestExecWritesTheResultLast(t *testing.T) {
 	}
 }
 
+// The text of two answers of one run is two paragraphs, not one word.
+func TestExecSeparatesTheAnswersOfARun(t *testing.T) {
+	speaks := strings.Replace(execChunk, `"delta":{`, `"delta":{"content":"working",`, 1)
+	env := cliEnv(t)
+	env["PATH"] = os.Getenv("PATH")
+	scriptedModel(t, speaks, answerChunk)
+	code, stdout, stderr := execRun(t, env, "--root", t.TempDir(), "--model", "test/model", "--exec", "make the file", "--approve", "local")
+	if code != execCompleted || stdout != "working\n\ndone\n" {
+		t.Fatalf("code=%d stdout=%q stderr=%s", code, stdout, stderr)
+	}
+}
+
 // A run that stopped at a decision is decided without the console: --decide
 // approve runs the call and the turn to its end in the same session, and
 // the result counts both runs' calls. --decide deny tells the model no.

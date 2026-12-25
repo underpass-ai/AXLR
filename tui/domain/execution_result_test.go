@@ -3,7 +3,9 @@ package domain
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	axlr "github.com/underpass-ai/AXLR/domain"
 )
@@ -83,6 +85,24 @@ func TestExecutionResultKeepsTheAnswerOverConsoleFollowUps(t *testing.T) {
 		t.Fatalf("answer %q", got)
 	}
 
+	// A follow-up that only titled the session did no work: on 25 December
+	// 2026 "I already said 1" replaced the answer "1".
+	titled := session(t)
+	titling, err := NewHostToolIdentity(HostOperationSession)
+	must(t, err)
+	tools := append(catalog(t), AvailableTool{Definition: axlr.ToolDefinition{Name: "axlr_session", Parameters: object(t)}, Identity: titling})
+	must(t, titled.BeginTurn("say 1", tools))
+	must(t, titled.CompleteAssistant(say("1")))
+	must(t, titled.BeginTurn(JevNotePrefix+" the check doubts it", tools))
+	title := completion(t, "title")
+	title.Message.ToolCalls[0].Name = "axlr_session"
+	must(t, titled.CompleteAssistant(title))
+	must(t, titled.RecordToolOutcome("title", DecisionAutoApprove, ToolOutcome{Content: "titled"}))
+	must(t, titled.CompleteAssistant(say("I already said 1.")))
+	if got := NewExecutionResult(titled, nil).Answer; got != "1" {
+		t.Fatalf("answer %q", got)
+	}
+
 	person := session(t)
 	must(t, person.BeginTurn("first request", catalog(t)))
 	must(t, person.CompleteAssistant(say("first answer")))
@@ -90,6 +110,28 @@ func TestExecutionResultKeepsTheAnswerOverConsoleFollowUps(t *testing.T) {
 	must(t, person.CompleteAssistant(say("second answer")))
 	if got := NewExecutionResult(person, nil).Answer; got != "second answer" {
 		t.Fatalf("answer %q", got)
+	}
+}
+
+// A usd budget says what it could not count.
+func TestExecutionResultNamesTheCostAUSDBudgetMissed(t *testing.T) {
+	s := session(t)
+	result := NewExecutionResult(s, nil)
+	result.AddUsage(UsageLedger{Requests: 3, CostRequests: 1})
+	if notice := result.UncountedCost(s); notice != "" {
+		t.Fatalf("without a budget: %q", notice)
+	}
+	for usd, want := range map[float64]bool{0: false, 0.5: true} {
+		budget, err := NewExecutionBudget(60, 0, 0, usd)
+		must(t, err)
+		must(t, s.SetBudget(budget, time.Now(), UsageLedger{}))
+		if notice := result.UncountedCost(s); strings.Contains(notice, "did not count 2 of 3 model requests") != want {
+			t.Fatalf("usd %v: %q", usd, notice)
+		}
+	}
+	result.AddUsage(UsageLedger{Requests: 0, CostRequests: 2})
+	if notice := result.UncountedCost(s); notice != "" {
+		t.Fatalf("every request reported: %q", notice)
 	}
 }
 
