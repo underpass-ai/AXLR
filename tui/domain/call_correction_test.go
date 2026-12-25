@@ -27,7 +27,7 @@ func correct(t *testing.T, id, of, set string) axlr.ToolCall {
 // whether the console offered to correct it.
 func refusedSession(t *testing.T, call axlr.ToolCall, hint bool) Session {
 	t.Helper()
-	s, err := NewSession("0123456789abcdef0123456789abcdef", "/ws", "model")
+	s, err := NewSession("0123456789abcdef0123456789abcdef", Workspace(t.TempDir()), "model")
 	if err != nil {
 		t.Fatal(err)
 	}
