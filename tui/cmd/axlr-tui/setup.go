@@ -548,7 +548,7 @@ func (w *setupWizard) enginesStart(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	for _, engine := range slices.Sorted(maps.Keys(failures)) {
-		fmt.Fprintln(w.out, w.t("engines.broken", strings.ToUpper(engine), failures[engine], w.paths.mcp))
+		fmt.Fprintln(w.out, w.t("engines.broken", strings.ToUpper(engine), strings.TrimRight(failures[engine], "."), w.paths.mcp))
 	}
 	return len(failures) == 0, nil
 }
