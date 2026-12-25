@@ -112,7 +112,7 @@ A program bounds what an execution may spend, and AXLR enforces it outside the m
 | `seconds` | The time since the execution began: when `--budget` was read, or `CreateSession` | A deadline on the turn's context: the model request or tool call in flight is cancelled at it |
 | `requests` | The model requests the execution made, failed and cancelled ones included, the incident ceremony's fresh-context reviewer's too (until 30 November 2026 those were neither counted, itemized in the receipt nor routed) | Before each model request |
 | `tool_calls` | The tool calls the execution ran: the ones approved, by a person or automatically. A call refused by the policy, the mode, the turn's call limit or a denial counts not | Before each call that would run |
-| `usd` | The cost the execution's requests reported, summed; a request that reported none is not counted (`unmetered_requests` in the result's usage) | Before each model request |
+| `usd` | The cost the execution's requests reported, summed; a request that reported none is not counted (`requests` less `cost_requests` in the result's usage), and the result's `warnings` say how many | Before each model request |
 
 What the budget decides, and what it leaves as it is:
 
@@ -333,11 +333,11 @@ The result lists every artifact of the sessions the execution spanned, in delive
 | `schema` | `axlr.execution-result/v1`; check it before the fields |
 | `status` | `completed`, `needs_decision`, `interrupted`, `failed` or `budget_exceeded` (below) |
 | `session_id`, `sessions` | The session the execution ended in, and every session it spanned, first to last |
-| `answer` | The last assistant message; empty when the turn gave none. A reply to a console follow-up that did no work is left out: the reply to the memory reminder never counts, and the reply to a Jev follow-up counts only when that follow-up called a tool, so a one-sentence "the answer is complete" does not replace the answer |
+| `answer` | The last assistant message; empty when the turn gave none. A reply to a console follow-up that did no work is left out: the reply to the memory reminder never counts, and the reply to a Jev follow-up counts only when that follow-up called a tool other than `axlr_session` or `axlr_remember`, so a one-sentence "the answer is complete" does not replace the answer |
 | `pending` | With `needs_decision`, or with `budget_exceeded` when the `tool_calls` limit refused a call: the call that waits, with its arguments |
-| `error` | With `failed`, `interrupted` or `budget_exceeded`: why; a budget's error names the limit, `budget: requests 20 reached`, and a model that kept repeating a failure the tool, `tool loop: axlr_remember failed 3 times in a row with the same error, so the run stopped: …` |
+| `error` | With `failed`, `interrupted` or `budget_exceeded`: why; a budget's error names the limit, `budget: requests 20 reached`, and a model that kept repeating a failure the tool, `tool loop: axlr_remember failed 3 times in a row with the same error, so the run stopped: …` (`with the same kind of error, so the run stopped; the last: …` when each quoted another value) |
 | `tool_calls` | Every call of the session: `decision` is `approve`, `auto_approve` or `deny`; `status` is `pending`, `forbidden` (the execution's policy refused it outside the model), `denied`, `completed`, `failed` (a `local_exec` the runtime stopped at its timeout and saw gone included) or `uncertain` (interrupted after it may have run) |
-| `usage` | The ledgers of the spanned sessions, summed; `cost_usd` sums the `cost_requests` that reported a cost, and `unmetered_requests` the ones that reported none |
+| `usage` | The ledgers of the spanned sessions, summed; `cost_usd` sums the `cost_requests` that reported a cost, so with `cost_requests` 0 the cost is unknown, not zero (a local server or a ChatGPT subscription reports none); `unmetered_requests` counts the requests cancelled or failed without a usage report, whose tokens are estimates |
 | `jev` | The execution's calls to Jev, the TypeSafe judge (the final check, `axlr_judge`, the settlement at a turn's end), which are no model requests and are not in `usage`: `calls`, `failed` (the ones Jev did not answer: an error, a refusal, a timeout, a cancellation), and `cost_usd`, the dollars of the `cost_calls` whose provider reported a cost (OpenRouter's `usage.cost`); `cost_usd` is null when none did, as through TypeSafe's own API (`jev.provider` `typesafe`), which reports no cost, so an unknown cost never reads as 0. Read from the sessions' receipt journals; absent when Jev was not called (since 19 December 2026, issue #318) |
 | `artifacts` | What the execution delivered with `axlr_deliver` ([above](#artifacts)), in every session it spanned; empty when it delivered nothing |
 | `correlation` | The execution's correlation ids, as given; absent without any |
@@ -354,7 +354,7 @@ The result lists every artifact of the sessions the execution spanned, in delive
 Where the result is:
 
 - `axlr-tui --exec --json` and `--decide --json` end with one line `{"type":"result","result":{…}}`, after the `completed`, `decision.required` or `failed` line and the [receipt](#receipt) line (a budget's end is a `failed` line with the budget's error, then the receipt, then the result with `budget_exceeded`). Without `--json`, stdout is the answer and the exit code the status.
-- `axlr-serve` puts it in `GetSession` (`result`, null until a turn ends) and in the payload of the event that ends a turn: `approval.required`, `turn.completed`, `turn.interrupted` (the answer's end, a cancellation, a budget's end) or `operation.failed`. The service's `error` is the operation's error code, never its message; a budget's `error` is the budget's own text. One exception: the `turn.interrupted` the service journals at start, for a session a crash left running, carries the status alone; read that session's result from `GetSession`.
+- `axlr-serve` puts it in `GetSession` (`result`, null until a turn ends) and in the payload of the event that ends a turn: `approval.required`, `turn.completed`, `turn.interrupted` (the answer's end, a cancellation, a budget's end) or `operation.failed`. The service's `error` is the operation's error code, never its message; a budget's `error` is the budget's own text. An operation ends in exactly one of the four, its last event but for `session.closed`, and the session takes its next turn as soon as that event can be read (since 25 December 2026; until then a Jev follow-up journaled a second `turn.completed`, a cancellation or a failure two ends, and a turn sent after the first was refused with `409`). One exception to the payload: the `turn.interrupted` or `turn.completed` the service journals at start, for a session a crash left without its end, carries the status alone; read that session's result from `GetSession`.
 
 ## Receipt
 
@@ -427,8 +427,8 @@ Where the receipt is:
 | `session.continued` | `session.continued` | The context cap opened a successor |
 | `jev.final_check` | `jev.final_check` | Jev's final check of an answer that was due ended: `status` `passed`, `doubted` (the model gets one follow-up), `failed` (with its `error`; the answer stands unchecked) or `skipped` with its `reason` (`tool_calls_spent`, `model_requests_spent`, `person_decided`, `jev_refused`, `requests_on_host`, `evidence_too_large`, `evidence_unreadable`). Until 19 December 2026 a skip left no line (issue #315) |
 | `decision.required` | `approval.required` | A call waits |
-| `completed` | `turn.completed` | The answer ended the turn |
-| `failed` | `turn.interrupted`, `operation.failed` | The turn stopped or failed, or the budget ended it |
+| `completed` | `turn.completed` | The answer ended the operation, Jev's final check and its follow-up included |
+| `failed` | `turn.interrupted`, `operation.failed` | The turn was cancelled or the budget ended it (`turn.interrupted`), or it failed (`operation.failed`) |
 | `receipt` | (in `GetSession`) | The execution ended: its receipt, before the result |
 | `result` | (in the payload above) | The execution ended |
 

@@ -96,6 +96,36 @@ func TestRunComposesTheLoopAndStarts(t *testing.T) {
 	}
 }
 
+// A listener that cannot open says why: on 25 December 2026 a busy port read
+// "listener stopped" and nothing more.
+func TestRunSaysWhyTheListenerStopped(t *testing.T) {
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	path := serveConfig(t, "")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config map[string]any
+	if err := json.Unmarshal(data, &config); err != nil {
+		t.Fatal(err)
+	}
+	config["api_listen"] = busy.Addr().String()
+	data, _ = json.Marshal(config)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var stdout, stderr bytes.Buffer
+	if code := run(ctx, []string{"--config", path}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "axlr-serve: listener stopped: ") || !strings.Contains(stderr.String(), busy.Addr().String()) {
+		t.Fatalf("code %d:\n%s", code, stderr.String())
+	}
+}
+
 // Jev on without its provider's key, or with a model it cannot ask for,
 // leaves Jev off with one notice and the service starts: many unattended
 // services can share one settings file. Through OpenRouter, Jev takes the

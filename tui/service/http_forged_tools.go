@@ -179,7 +179,7 @@ func (s *Server) handleInstallCatalogTool(w http.ResponseWriter, r *http.Request
 		writeError(w, requestID(r), 500, "storage_error", "unable to save call intent")
 		return
 	}
-	writeJSON(w, 202, map[string]any{"call_id": resource, "status": call.Status, "revision": call.Revision})
+	writeJSON(w, 202, map[string]any{"call_id": resource, "status": call.shown(), "revision": call.Revision})
 }
 
 // answerCall answers a replayed key with its call as it stands.
@@ -189,7 +189,7 @@ func (s *Server) answerCall(w http.ResponseWriter, id string) {
 		writeJSON(w, 202, map[string]any{"call_id": id, "status": "accepted"})
 		return
 	}
-	writeJSON(w, 202, map[string]any{"call_id": id, "status": call.Status, "revision": call.Revision})
+	writeJSON(w, 202, map[string]any{"call_id": id, "status": call.shown(), "revision": call.Revision})
 }
 
 // executeDirect runs an approved direct call: a tool, or the install of a

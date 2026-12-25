@@ -221,12 +221,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	server, err := service.NewServer(cfg, deps)
 	if err != nil {
 		sessions.Close()
-		fmt.Fprintln(stderr, "axlr-serve: unable to initialize service")
+		fmt.Fprintln(stderr, "axlr-serve: unable to initialize service:", err)
 		return 1
 	}
 	defer server.Close()
 	if err := server.Serve(ctx); err != nil && !errors.Is(err, context.Canceled) {
-		fmt.Fprintln(stderr, "axlr-serve: listener stopped")
+		fmt.Fprintln(stderr, "axlr-serve: listener stopped:", err)
 		return 1
 	}
 	return 0

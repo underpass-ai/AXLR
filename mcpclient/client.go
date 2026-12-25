@@ -28,7 +28,15 @@ func New() *Client {
 	return &Client{sessions: make(map[ServerName]*mcp.ClientSession), observers: make(map[ServerName]*rawCallObserver), pending: make(map[ServerName]context.CancelFunc)}
 }
 
+// Connect opens a session with server. A stdio child that ends before it
+// answers is reported with the last lines it wrote to standard error: on 25
+// December 2026 a MADE that could not read its configuration read "EOF".
 func (c *Client) Connect(ctx context.Context, server Server) error {
+	var tail *stderrTail
+	if server.Command != "" {
+		tail = &stderrTail{next: server.Stderr}
+		server.Stderr = tail
+	}
 	transport, err := server.transport()
 	if err != nil {
 		return err
@@ -38,7 +46,13 @@ func (c *Client) Connect(ctx context.Context, server Server) error {
 		observer = &rawCallObserver{}
 		transport = rawTransport{base: transport, observer: observer}
 	}
-	return c.connectObserved(ctx, server.Name, transport, observer)
+	err = c.connectObserved(ctx, server.Name, transport, observer)
+	if err != nil && tail != nil {
+		if reason := tail.reason(); reason != "" {
+			return fmt.Errorf("%w: %s", err, reason)
+		}
+	}
+	return err
 }
 
 func (c *Client) connect(ctx context.Context, name ServerName, transport mcp.Transport) error {

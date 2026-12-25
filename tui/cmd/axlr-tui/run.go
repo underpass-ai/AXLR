@@ -942,6 +942,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, launch 
 		About:                   kmp.About,
 		Memories:                kmp.Memories,
 		MemoriesKnown:           kmp.Counted,
+		PluginFailures:          pluginFailures(manager),
 		EngineFacts:             engineFacts(kmp, hasKMP, host, ceremonies != nil),
 		Jev:                     jevInfo(jev),
 		LocalEndpoints:          locals.EndpointsByModel(),

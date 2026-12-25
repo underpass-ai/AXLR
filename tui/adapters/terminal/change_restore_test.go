@@ -141,6 +141,23 @@ func TestUndoPutsBackTheLastTurn(t *testing.T) {
 	if m.undoAsking || m.Busy || files["a.go"] != "three\n" || m.Status.Notice != "Nothing undone" {
 		t.Fatal("another key undid")
 	}
+	if draft := m.Composer.Input.Value(); draft != "x" {
+		t.Fatalf("the letter that kept the files was lost: %q", draft)
+	}
+	// A command typed over the question is whole; n answers it and types nothing.
+	for typedText, want := range map[string]string{"/undo": "/undo", "n": ""} {
+		m.Composer.Input.SetValue("/undo")
+		m = update(m, ControlIntent("send"))
+		if !m.undoAsking {
+			t.Fatalf("no question: %q", m.Status.Notice)
+		}
+		for _, r := range typedText {
+			m = update(m, typed(r))
+		}
+		if draft := m.Composer.Input.Value(); m.undoAsking || draft != want || files["a.go"] != "three\n" {
+			t.Fatalf("typed %q: draft %q, a.go %q", typedText, draft, files["a.go"])
+		}
+	}
 	m.Composer.Input.SetValue("/deshacer")
 	m = update(m, ControlIntent("send"))
 	next, cmd := m.Update(typed('y'))

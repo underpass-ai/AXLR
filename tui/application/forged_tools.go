@@ -39,7 +39,14 @@ const (
 	maxForgedDescription    = 1000
 	maxForgedSchemaBytes    = 16 * 1024
 	maxForgedArgumentsBytes = 64 * 1024
+	// MaxCatalogFileBytes bounds one file of a catalog tool, as the registry
+	// does: its data files are published and signed, not written by a model.
+	MaxCatalogFileBytes = 256 * 1024
+	maxCatalogBytes     = maxForgedFiles * MaxCatalogFileBytes
 )
+
+// forgedFileLimits bound a tool's files: one, and all of them.
+type forgedFileLimits struct{ file, total int }
 
 // maxForgedTimeoutMS is the longest a forged tool may ask to run: the
 // runtime's hard limit (runtime.HardTimeout), which axlr_run_tool cannot
@@ -131,7 +138,7 @@ func parseForge(arguments root.JSONValue) (forgeArgs, []ForgedFile, error) {
 	if err := decoder.Decode(&args); err != nil {
 		return args, nil, schemaError("axlr_forge_tool arguments must match its schema: name, description, input_schema, program, args, files", err)
 	}
-	files, err := validateForgeTool(args.Name, args.Description, args.InputSchema, args.Program, args.Args, args.Files, args.TimeoutMS)
+	files, err := validateForgeTool(args.Name, args.Description, args.InputSchema, args.Program, args.Args, args.Files, args.TimeoutMS, forgedFileLimits{maxForgedFileBytes, maxForgedBytes})
 	return args, files, err
 }
 
@@ -195,7 +202,7 @@ func (u HostToolUseCase) hostRemove(ctx context.Context, session domain.Session,
 // negative value or one over the cap is refused here, before the card, and
 // the run path calls it with the stored value too, so a registry edited by
 // hand is refused the same way.
-func validateForgeTool(name, description string, schema json.RawMessage, program string, args []string, files []ForgedFile, timeoutMS int64) ([]ForgedFile, error) {
+func validateForgeTool(name, description string, schema json.RawMessage, program string, args []string, files []ForgedFile, timeoutMS int64, limits forgedFileLimits) ([]ForgedFile, error) {
 	if timeoutMS < 0 || timeoutMS > maxForgedTimeoutMS {
 		return nil, fmt.Errorf("timeout_ms must be between 1 and %d, or absent for the default", maxForgedTimeoutMS)
 	}
@@ -241,14 +248,14 @@ func validateForgeTool(name, description string, schema json.RawMessage, program
 			return nil, fmt.Errorf("file path %q is listed twice", file.Path)
 		}
 		seen[relative] = true
-		if len(file.Content) > maxForgedFileBytes {
-			return nil, fmt.Errorf("file %q exceeds %d bytes", file.Path, maxForgedFileBytes)
+		if len(file.Content) > limits.file {
+			return nil, fmt.Errorf("file %q exceeds %d bytes", file.Path, limits.file)
 		}
 		total += len(file.Content)
 		clean = append(clean, ForgedFile{Path: relative, Content: file.Content})
 	}
-	if total > maxForgedBytes {
-		return nil, fmt.Errorf("files exceed %d bytes in all", maxForgedBytes)
+	if total > limits.total {
+		return nil, fmt.Errorf("files exceed %d bytes in all", limits.total)
 	}
 	names := false
 	for _, arg := range args {

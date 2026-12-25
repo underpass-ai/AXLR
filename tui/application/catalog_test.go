@@ -317,6 +317,21 @@ func TestInstallRefusesADigestMismatchAndBadRequests(t *testing.T) {
 	}
 }
 
+// A catalog tool's data file may hold up to 256 KiB, as the registry
+// publishes it; one the model forges stays at 64 KiB. On 25 December 2026
+// seven tools of the official catalog could not be installed.
+func TestInstallAcceptsTheRegistrysFileSize(t *testing.T) {
+	for size, installs := range map[int]bool{MaxCatalogFileBytes: true, MaxCatalogFileBytes + 1: false} {
+		forged, catalog := &forgedMemory{}, newCatalogMemory()
+		catalog.add("word_list", "1.0.0", "python3", []ForgedFile{{Path: "main.py", Content: "print(1)\n"}, {Path: "words.txt", Content: strings.Repeat("x", size)}}, false)
+		host := HostToolUseCase{Forge: forged, Catalog: catalog}
+		outcome, err := host.Execute(context.Background(), turnSession(t), hostIdentity(t, domain.HostOperationInstallTool), object(t, `{"name":"word_list"}`))
+		if err != nil || outcome.IsError == installs || (len(forged.tools) == 1) != installs {
+			t.Fatalf("%d bytes: %s, %v", size, outcome.Content, err)
+		}
+	}
+}
+
 // axlr_catalog searches the cached indexes and describes one tool; it says
 // which version the workspace has and carries a catalog's warning.
 func TestAxlrCatalogSearchesAndDescribes(t *testing.T) {

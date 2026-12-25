@@ -3,6 +3,7 @@ package domain
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	axlr "github.com/underpass-ai/AXLR/domain"
 )
@@ -50,7 +51,7 @@ func NewExecutionResult(s Session, err error) ExecutionResult {
 		result.Calls = append(result.Calls, executionCallOf(record))
 	}
 	result.Artifacts = SessionArtifacts(s)
-	result.Answer = executionAnswer(state.Messages)
+	result.Answer = executionAnswer(state.Messages, bookkeepingTools(state.ToolSnapshot))
 	if correlation, has := s.Correlation(); has {
 		result.Correlation = &correlation
 	}
@@ -100,6 +101,19 @@ func (r *ExecutionResult) AddUsage(ledger UsageLedger) { r.Usage.Add(ledger) }
 // result.
 func (r *ExecutionResult) AddJev(entries []ReceiptEntry) { r.Jev.Add(entries) }
 
+// UncountedCost says that a usd budget cannot see part of what the
+// execution consumed, because its provider reported no cost, as a local
+// server or a ChatGPT subscription does not; "" when it can, or without
+// such a budget. The usage must be in the result already.
+func (r ExecutionResult) UncountedCost(s Session) string {
+	account, has := s.Budget()
+	uncounted := r.Usage.Requests - r.Usage.CostRequests
+	if !has || account.Budget.USD() == 0 || uncounted <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("the usd budget did not count %d of %d model requests: their provider reported no cost; bound such a run with requests, tool_calls or seconds", uncounted, r.Usage.Requests)
+}
+
 // Spanned records that the execution went through session id before the
 // one it ended in: a successor opened at the context cap. The last entry
 // stays the session of the result.
@@ -129,12 +143,15 @@ func (r *ExecutionResult) Delivered(predecessors ...Session) {
 // executionAnswer is the execution's answer: the last assistant message,
 // unless it replies to a console follow-up that did no work. A reply to
 // the memory reminder is never the answer, and a reply to a Jev
-// follow-up is only when the follow-up called a tool; otherwise the
-// answer is the one before the console's note. On 1 November 2026 an SRE
+// follow-up is only when the follow-up called a tool other than the
+// session's bookkeeping; otherwise the answer is the one before the
+// console's note. On 1 November 2026 an SRE
 // bot's report was replaced three times by its one-sentence reply to
 // those notes ("The answer is complete"), and the control plane recorded
-// that sentence as the incident's diagnosis.
-func executionAnswer(messages []axlr.Message) axlr.Text {
+// that sentence as the incident's diagnosis. On 25 December 2026
+// gpt-6.2-sol titled its session in such a follow-up, and "I already said
+// 1" replaced the answer.
+func executionAnswer(messages []axlr.Message, bookkeeping map[axlr.ToolName]bool) axlr.Text {
 	end := len(messages)
 	for end > 0 {
 		at := end - 1
@@ -150,8 +167,8 @@ func executionAnswer(messages []axlr.Message) axlr.Text {
 			if !found {
 				answer, found = messages[i].Content, true
 			}
-			if len(messages[i].ToolCalls) > 0 {
-				worked = true
+			for _, call := range messages[i].ToolCalls {
+				worked = worked || !bookkeeping[call.Name]
 			}
 		}
 		if at < 0 || !(MemoryNote(messages[at].Content) || JevNote(messages[at].Content) && !worked) {
@@ -165,6 +182,18 @@ func executionAnswer(messages []axlr.Message) axlr.Text {
 		end = at
 	}
 	return ""
+}
+
+// bookkeepingTools are the tools that keep the session's own records (its
+// title and about, a memory): a call to one changes nothing an answer tells.
+func bookkeepingTools(tools []AvailableTool) map[axlr.ToolName]bool {
+	names := map[axlr.ToolName]bool{}
+	for _, tool := range tools {
+		if tool.Identity.Kind == ToolKindHost && (tool.Identity.LocalOperation == HostOperationSession || tool.Identity.LocalOperation == HostOperationRemember) {
+			names[tool.Definition.Name] = true
+		}
+	}
+	return names
 }
 
 // lasting is an error that says whether asking again fails the same way,

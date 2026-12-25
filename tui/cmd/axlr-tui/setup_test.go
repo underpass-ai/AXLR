@@ -66,6 +66,7 @@ func wizard(t *testing.T, env map[string]string, input string, engines *fakeEngi
 		engines.approvals = append(engines.approvals, approval)
 		return engines
 	}
+	w.check = func(context.Context) (map[string]string, error) { return nil, nil }
 	return w, &out
 }
 
@@ -252,6 +253,40 @@ func TestSetupSkipsEnginesAlreadyConnected(t *testing.T) {
 	}
 	if len(engines.approvals) != 0 || !strings.Contains(out.String(), "already connected") {
 		t.Fatalf("%v\n%s", engines.approvals, out)
+	}
+}
+
+// An engine that is configured and does not start is said with its reason.
+func TestSetupSaysThatAConnectedEngineDoesNotStart(t *testing.T) {
+	w, out := wizard(t, cliEnv(t), "\n", &fakeEngines{})
+	store := storage.MCPConfigStore{Path: w.paths.mcp}
+	for _, engine := range []string{"kmp", "made"} {
+		launcher := filepath.Join(t.TempDir(), "scripts", "run-embedded-mcp.sh")
+		if err := store.RegisterEngine(context.Background(), application.EngineRegistration{Engine: engine, Launcher: launcher, Purpose: "tools", Approval: "manual"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The real check: neither launcher exists.
+	w.check = func(ctx context.Context) (map[string]string, error) { return checkEngines(ctx, w.paths.mcp, w.getenv) }
+	if err := w.run(context.Background()); err != nil {
+		t.Fatal(err, out)
+	}
+	if text := out.String(); strings.Contains(text, "already connected") || !strings.Contains(text, "KMP · connected but does not start: ") || !strings.Contains(text, "MADE · connected but does not start: ") || !strings.Contains(text, w.paths.mcp) {
+		t.Fatalf("%s", out)
+	}
+}
+
+// Running the assistant again keeps the default model the person has.
+func TestSetupKeepsTheModelAlreadyChosen(t *testing.T) {
+	w, out := wizard(t, cliEnv(t), "\n", &fakeEngines{})
+	if err := w.settings.Change(context.Background(), func(s *storage.UserSettings) { s.Model = "codex/gpt-6.2-sol" }); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.run(context.Background()); err != nil {
+		t.Fatal(err, out)
+	}
+	if model := savedSettings(t, w).Model; model != "codex/gpt-6.2-sol" || !strings.Contains(out.String(), "Default model kept: codex/gpt-6.2-sol") {
+		t.Fatalf("model %q\n%s", model, out)
 	}
 }
 
@@ -498,9 +533,6 @@ func TestSetupConfinesCommandsOnLinuxWithTheCachesThatExist(t *testing.T) {
 		t.Run(goos, func(t *testing.T) {
 			env := cliEnv(t)
 			cache := filepath.Join(env["HOME"], ".cache")
-			if err := os.Mkdir(cache, 0o700); err != nil {
-				t.Fatal(err)
-			}
 			var want *storage.ExecSandboxSettings
 			if goos == "linux" {
 				want = &storage.ExecSandboxSettings{Mode: "auto", Writable: []string{cache}}
@@ -513,6 +545,10 @@ func TestSetupConfinesCommandsOnLinuxWithTheCachesThatExist(t *testing.T) {
 			}
 			if got := savedSettings(t, w).Sandbox; !reflect.DeepEqual(got, want) {
 				t.Fatalf("exec_sandbox %+v, want %+v", got, want)
+			}
+			// A new home gets the cache directory the sandbox opens.
+			if info, err := os.Stat(cache); (err == nil && info.IsDir()) != (want != nil) {
+				t.Fatalf("cache directory: %v", err)
 			}
 			if said := strings.Contains(out.String(), "Exec sandbox auto"); said != (want != nil) {
 				t.Fatalf("summary says the sandbox: %v\n%s", said, out)

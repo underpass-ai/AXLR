@@ -30,8 +30,12 @@ func TestEventBatcherFlushesTextBeforeState(t *testing.T) {
 		t.Fatal(err)
 	}
 	events, _, err = store.Read("session", 0)
-	if err != nil || len(events) != 2 || events[0].Type != "text.delta" || events[1].Type != "turn.completed" {
+	// The turn's end waits for the operation's: Jev's follow-up may come.
+	if err != nil || len(events) != 1 || events[0].Type != "text.delta" || batch.ended != domain.StatusComplete {
 		t.Fatalf("event order: events=%v err=%v", events, err)
+	}
+	if err := batch.Emit(application.Event{Kind: application.EventStreamStart}); err != nil || batch.ended != "" {
+		t.Fatalf("a follow-up left the turn ended: %q %v", batch.ended, err)
 	}
 	var payload struct {
 		Text string `json:"text"`

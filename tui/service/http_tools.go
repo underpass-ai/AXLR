@@ -75,7 +75,7 @@ func (s *Server) handleCreateToolCall(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			writeJSON(w, 202, map[string]any{"call_id": resource, "status": "accepted"})
 		} else {
-			writeJSON(w, 202, map[string]any{"call_id": resource, "status": call.Status, "revision": call.Revision})
+			writeJSON(w, 202, map[string]any{"call_id": resource, "status": call.shown(), "revision": call.Revision})
 		}
 		return
 	}
@@ -128,7 +128,7 @@ func (s *Server) handleCreateToolCall(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			writeJSON(w, 202, map[string]any{"call_id": resource, "status": "accepted"})
 		} else {
-			writeJSON(w, 202, map[string]any{"call_id": resource, "status": call.Status, "revision": call.Revision})
+			writeJSON(w, 202, map[string]any{"call_id": resource, "status": call.shown(), "revision": call.Revision})
 		}
 		return
 	}
@@ -158,7 +158,7 @@ func (s *Server) handleCreateToolCall(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, 202, map[string]any{"call_id": resource, "status": call.Status, "revision": call.Revision})
+	writeJSON(w, 202, map[string]any{"call_id": resource, "status": call.shown(), "revision": call.Revision})
 }
 
 func (s *Server) getCall(w http.ResponseWriter, r *http.Request) (toolCall, bool) {
@@ -193,6 +193,7 @@ func (s *Server) handleGetToolCall(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	call.Status = call.shown()
 	writeJSON(w, 200, call)
 }
 
@@ -232,7 +233,7 @@ func (s *Server) handleToolDecision(w http.ResponseWriter, r *http.Request) {
 		writeError(w, requestID(r), 409, "idempotency_conflict", "key already used for another request")
 		return
 	} else if duplicate {
-		writeJSON(w, 202, map[string]any{"call_id": resource, "status": call.Status, "revision": call.Revision})
+		writeJSON(w, 202, map[string]any{"call_id": resource, "status": call.shown(), "revision": call.Revision})
 		return
 	}
 	if call.Revision != input.ExpectedRevision {
@@ -257,7 +258,7 @@ func (s *Server) handleToolDecision(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if duplicate {
-		writeJSON(w, 202, map[string]any{"call_id": resource, "status": call.Status, "revision": call.Revision})
+		writeJSON(w, 202, map[string]any{"call_id": resource, "status": call.shown(), "revision": call.Revision})
 		return
 	}
 	call.Decision = input.Decision
@@ -283,5 +284,5 @@ func (s *Server) handleToolDecision(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, 202, map[string]any{"call_id": id, "status": call.Status, "revision": call.Revision})
+	writeJSON(w, 202, map[string]any{"call_id": id, "status": call.shown(), "revision": call.Revision})
 }
