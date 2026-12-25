@@ -478,3 +478,18 @@ func TestStreamStopsOnCancel(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// GPT ends some turns, after a tool call, with a message whose text is
+// empty: that is a finished answer, not a malformed one.
+func TestStreamAnEmptyFinalAnswerIsAnAnswer(t *testing.T) {
+	events := []string{
+		toolStream[0],
+		`{"type":"response.completed","response":{"id":"resp_1","object":"response","status":"completed","output":[{"type":"message","id":"msg_1","status":"completed","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"","annotations":[]}]}],"usage":{"input_tokens":1,"output_tokens":2,"total_tokens":3}}}`,
+	}
+	c, _ := testClient(t, ClientConfig{}, 200, &trackedStreamBody{Reader: strings.NewReader(sse(events...))}, nil)
+	var streamed string
+	got, err := c.Stream(context.Background(), simpleRequest(), func(text domain.Text) error { streamed += string(text); return nil })
+	if err != nil || got.FinishReason != "stop" || got.Message.Content != provider.EmptyAnswerNote || streamed != provider.EmptyAnswerNote {
+		t.Fatalf("%v %+v streamed %q", err, got, streamed)
+	}
+}

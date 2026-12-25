@@ -2,6 +2,45 @@
 
 Every release of AXLR, newest first. Tags follow [semantic versioning](https://semver.org/) at 0.x: a minor version may change behaviour, and each such change is listed under **Changed (breaking)** with what to do. The [deprecation policy](docs/product.md#deprecation-policy) says how much notice a change gets. GitHub writes each release's notes from its merged pull requests; this file is the curated record.
 
+## 0.21.0 — 2026-12-25
+
+### Changed (breaking)
+- `axlr-serve` offers the model `axlr_forge_tool` only with `sandbox.mode: required` or `allow_unconfined_forging: true` (Helm `allowUnconfinedForging`). Set one of them to keep forging; tools forged before still run (#336).
+- The Helm chart limits each session to 10 dollars and each turn to 32 tool calls. Set `limits.maxSessionUSD: 0` for no cost limit (#332).
+- An exported session that runs under a policy, sandbox, routing, skills, correlation or budget is a version 2 bundle: AXLR 0.20 refuses it instead of dropping them. Import it with 0.21.0 (#344).
+- A session whose local model is no longer in `local_models` is refused instead of going to OpenRouter. Put the model back or choose another one with `/model` (#344).
+- The destructive list asks in more cases: commands behind a wrapper (`timeout`, `env -S`, `ssh`, git options and aliases…) and inline code that deletes outside the workspace. An empty `always_ask` list now does disable it (#330, #344).
+- `axlr-serve` direct tool calls follow the destructive list too (#333).
+- A command stopped at its timeout, once proven gone, is a failed call with its partial output and no longer pauses the turn (#321).
+
+### Added
+- The service lists sessions, sets their title, changes their model and mode, and limits the models with `allowed_models` (#331).
+- The service shows and raises a session's cost limit (`GetLimits`, `GrantSessionBudget`) and reports its command sandbox (#332).
+- The service's configuration names what runs without an approver, audited before it runs (#333).
+- The service starts `debug` and `delivery` ceremonies and shows their steps (#334).
+- `mcp_servers` in the service's configuration registers more MCP servers over HTTP (#335).
+- The service lists forged tools and searches and installs catalog tools (#336).
+- A policy can require a program to run only behind a wrapper (`require_prefix`), also inside `bash -c` (#322).
+- `axlr_correct_call` corrects a refused call without sending its payload again, and the card compares a rewritten file with the refused one (#329).
+- `local_models[]` takes `max_output_tokens` and `context_margin_tokens`, so the prompt can use the rest of the window (#328).
+- `--json` and the receipt report each context cut and how Jev's final check ended; the receipt counts Jev's calls and cost (#319, #320).
+
+### Changed
+- A local model's context is cut once and deep, so its cached prefix lasts longer (#319).
+- A request that reaches the context cap continues in the next session with all its messages and a note of what was done and found; it stops after five sessions in a row (#344).
+- Successor sessions, plan workers and repair sessions keep the policy, sandbox, routing, skills, correlation and budget of the execution they serve (#344).
+- A recursive `local_list` names the directories its depth left out (#321).
+
+### Fixed
+- A very large tool result no longer stops `axlr-serve` from starting (#344).
+- An empty final answer from the model ends the turn instead of failing it (#344).
+- A turn that ended without an answer no longer gives the previous turn's, and each service operation has exactly one end (#343, #344).
+- Tools with optional fields work with the OpenAI Responses API (#337).
+- Jev's final check runs on turns past 32 calls (#320).
+- Service retries with the same `Idempotency-Key` are answered at once, and sessions without a prompt survive a restart (#344).
+- The console keeps a tool call's progress visible while it streams, says "running" for a call that runs, and gives its errors in the person's language, with line or field for `settings.json` (#327, #344).
+- The faults of the two test rounds of 25 December 2026, in the console, the setup and the service (#343, #344).
+
 ## 0.20.20 — 2026-12-17
 
 ### Added

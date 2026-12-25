@@ -68,6 +68,9 @@ func mapResponse(wire responseDTO, host string) (domain.CompletionResult, error)
 	if cut && len(message.ToolCalls) == 0 {
 		content = join(content, provider.OutputLimitNote)
 	}
+	if content == "" && len(texts) > 0 && len(message.ToolCalls) == 0 && wire.Status == "completed" {
+		content = provider.EmptyAnswerNote
+	}
 	text, err := domain.NewText(content)
 	if err != nil {
 		return domain.CompletionResult{}, err

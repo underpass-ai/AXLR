@@ -91,6 +91,10 @@ func (s *eventStore) readLocked(id string) ([]Event, error) {
 	if err := f.Chmod(0600); err != nil {
 		return nil, err
 	}
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
 	reader := bufio.NewReader(f)
 	var events []Event
 	var offset int64
@@ -109,8 +113,12 @@ func (s *eventStore) readLocked(id string) ([]Event, error) {
 			return nil, err
 		}
 		n := binary.BigEndian.Uint32(header[:4])
-		if n == 0 || n > 4<<20 {
+		if n == 0 || n > maxReadEventBytes {
 			return nil, errors.New("event journal has an invalid frame length")
+		}
+		if int64(n) > info.Size()-offset-8 {
+			truncatedTail = true
+			break
 		}
 		body := make([]byte, n)
 		if _, err = io.ReadFull(reader, body); err != nil {
@@ -155,7 +163,7 @@ func hasLaterValidFrame(path string, after int64, sessionID string, sequence uin
 	}
 	for start := int(after) + 1; start+8 <= len(data); start++ {
 		n := int(binary.BigEndian.Uint32(data[start : start+4]))
-		if n == 0 || n > 4<<20 || start+8+n > len(data) {
+		if n == 0 || n > maxReadEventBytes || start+8+n > len(data) {
 			continue
 		}
 		body := data[start+8 : start+8+n]
@@ -200,7 +208,7 @@ func (s *eventStore) Append(id, op, kind string, payload any) (Event, error) {
 		return Event{}, err
 	}
 	event := Event{SessionID: id, OperationID: op, Sequence: uint64(len(events) + 1), Time: time.Now().UTC(), Type: kind, Payload: data}
-	body, err := json.Marshal(event)
+	event, body, err := encodeEvent(event)
 	if err != nil {
 		return Event{}, err
 	}

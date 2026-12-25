@@ -103,6 +103,9 @@ type planEntry struct {
 	RunToken    string          `json:"run_token,omitempty"`
 	Created     time.Time       `json:"created"`
 	Updated     time.Time       `json:"updated"`
+	// Policy and Execution are what the plan's workers run under.
+	Policy    *sessionPolicy    `json:"policy,omitempty"`
+	Execution *sessionExecution `json:"execution,omitempty"`
 }
 
 // PlanRegistry keeps the plans in one private file beside the sessions, as
@@ -137,7 +140,9 @@ func (r *PlanRegistry) Load(ctx context.Context) ([]domain.PlanRecord, error) {
 	}
 	records := make([]domain.PlanRecord, 0, len(file.Plans))
 	for _, entry := range file.Plans {
-		if record := toPlanRecord(entry); record.Validate() == nil {
+		// A plan whose limits cannot be read is left out like an invalid
+		// one: its workers would run without them.
+		if record, err := toPlanRecord(entry); err == nil && record.Validate() == nil {
 			records = append(records, record)
 		}
 	}
@@ -273,10 +278,18 @@ func fromPlanRecord(record domain.PlanRecord) planEntry {
 	for _, s := range record.Syncs {
 		entry.Syncs = append(entry.Syncs, planSyncEntry{Wave: s.Wave, Instance: s.Instance, Rounds: s.Rounds, Verdict: s.Verdict, Output: s.Output})
 	}
+	limits := record.Limits
+	if limits.Policy != nil {
+		policy := policyRecord(*limits.Policy)
+		entry.Policy = &policy
+	}
+	if execution, some := executionRecord(executionParts{account: limits.Budget, correlation: limits.Correlation, sandbox: limits.Sandbox, skills: limits.Skills, routing: limits.Routing}); some {
+		entry.Execution = &execution
+	}
 	return entry
 }
 
-func toPlanRecord(entry planEntry) domain.PlanRecord {
+func toPlanRecord(entry planEntry) (domain.PlanRecord, error) {
 	record := domain.PlanRecord{ID: entry.ID, Session: domain.SessionID(entry.Session), Brief: entry.Brief, Workspace: domain.Workspace(entry.Workspace), Planner: entry.Planner, Worker: entry.Worker, Instance: entry.Instance,
 		Status: domain.PlanStatus(entry.Status), E2E: toCommand(entry.E2E), E2EBaseline: entry.E2EBaseline, Interfaces: entry.Interfaces, SummaryEN: entry.SummaryEN, Waves: entry.Waves,
 		Defects: entry.Defects, Decision: entry.Decision, Reason: entry.Reason, Error: entry.Error, RunToken: entry.RunToken, Created: entry.Created, Updated: entry.Updated}
@@ -297,5 +310,20 @@ func toPlanRecord(entry planEntry) domain.PlanRecord {
 	for _, s := range entry.Syncs {
 		record.Syncs = append(record.Syncs, domain.SyncRecord{Wave: s.Wave, Instance: s.Instance, Rounds: s.Rounds, Verdict: s.Verdict, Output: s.Output})
 	}
-	return record
+	if entry.Policy != nil {
+		policy, err := entry.Policy.domain()
+		if err != nil {
+			return domain.PlanRecord{}, err
+		}
+		record.Limits.Policy = policy
+	}
+	if entry.Execution != nil {
+		parts, err := entry.Execution.parts()
+		if err != nil {
+			return domain.PlanRecord{}, err
+		}
+		record.Limits.Sandbox, record.Limits.Skills, record.Limits.Routing = parts.sandbox, parts.skills, parts.routing
+		record.Limits.Correlation, record.Limits.Budget = parts.correlation, parts.account
+	}
+	return record, nil
 }

@@ -13,4 +13,8 @@ type sessionBundle struct {
 	Mode       string              `json:"mode,omitempty"`
 	Instance   *sessionInstance    `json:"instance,omitempty"`
 	Console    *sessionConsole     `json:"console,omitempty"`
+	// Policy and Execution are what the session runs under, as its files
+	// hold them (since 25 December 2026, bundle version 2).
+	Policy    *sessionPolicy    `json:"policy,omitempty"`
+	Execution *sessionExecution `json:"execution,omitempty"`
 }

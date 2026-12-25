@@ -762,7 +762,7 @@ func (m AppModel) navigation(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		}
 		ids, err := m.deps.ModelFavorites.Toggle(m.lifetime.ctx, selected.ID)
 		if err != nil {
-			m.Status.Error = err.Error()
+			m.Status.Error = m.Theme.ErrorText(err)
 			return m, nil, true
 		}
 		m.Status.Error = ""
@@ -996,7 +996,7 @@ func (m AppModel) navigation(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			label.Archived = !label.Archived
 		}
 		if err := m.deps.SessionLabels.Set(m.lifetime.ctx, current.ID, label); err != nil {
-			m.Status.Error = err.Error()
+			m.Status.Error = m.Theme.ErrorText(err)
 			return m, nil, true
 		}
 		m.Status.Error = ""

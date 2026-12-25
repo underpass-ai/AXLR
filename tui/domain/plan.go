@@ -130,6 +130,9 @@ type PlanRecord struct {
 	Error            string
 	RunToken         string
 	Created, Updated time.Time
+	// Limits is what the execution that asked for the plan runs under:
+	// its workers run under it too. Budget.Carried grows with each worker.
+	Limits ExecutionLimits
 }
 
 var planSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)

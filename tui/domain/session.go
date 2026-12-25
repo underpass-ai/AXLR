@@ -87,8 +87,16 @@ func (s *Session) ChangeModel(model axlr.ModelID) error {
 		s.state.Messages = messages
 	}
 	s.state.Model = model
+	// Chosen by the person, whoever serves it.
+	s.state.LocalModel = ""
 	return nil
 }
+
+// ServedLocally records that a local server serves the session's model.
+func (s *Session) ServedLocally(model axlr.ModelID) { s.state.LocalModel = model }
+
+// LocalModel is the local model that last served the session, "" for none.
+func (s Session) LocalModel() axlr.ModelID { return s.state.LocalModel }
 
 // ID is the session's identity.
 func (s Session) ID() SessionID { return s.state.ID }

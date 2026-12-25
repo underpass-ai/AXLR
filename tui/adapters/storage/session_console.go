@@ -37,6 +37,9 @@ type sessionConsole struct {
 	// Corrections are the calls made by correcting a refused one (since 25
 	// December 2026): lost, such a call is only sent to the model whole.
 	Corrections []sessionCorrection `json:"corrections,omitempty"`
+	// LocalModel is the local model that served the session (since 25
+	// December 2026): lost, the session's id may go to a remote provider.
+	LocalModel string `json:"local_model,omitempty"`
 }
 
 // sessionCorrection is one corrected call. Arguments is text, so what the
@@ -140,7 +143,7 @@ func (s *SessionStore) readConsole(id domain.SessionID) consoleNotes {
 	if json.NewDecoder(bytes.NewReader(data)).Decode(&record) != nil || record.Version != sessionConsoleVersion {
 		return consoleNotes{}
 	}
-	return consoleNotes{StoppedCeremony: record.StoppedCeremony, Chosen: domain.CeremonyChoice{Definition: record.ChosenCeremony, Version: record.ChosenVersion}, Lines: decodeConsoleLines(record.Lines), Corrections: decodeCorrections(record.Corrections)}
+	return record.notes()
 }
 
 func (s *SessionStore) writeConsole(id domain.SessionID, notes consoleNotes) error {
@@ -150,9 +153,17 @@ func (s *SessionStore) writeConsole(id domain.SessionID, notes consoleNotes) err
 		}
 		return nil
 	}
-	data, err := json.Marshal(sessionConsole{Version: sessionConsoleVersion, StoppedCeremony: notes.StoppedCeremony, ChosenCeremony: notes.Chosen.Definition, ChosenVersion: notes.Chosen.Version, Lines: encodeConsoleLines(notes.Lines), Corrections: encodeCorrections(notes.Corrections)})
+	data, err := json.Marshal(consoleRecord(notes))
 	if err != nil {
 		return err
 	}
 	return s.writeSidecar(".console-*", s.consolePath(id), data)
+}
+
+func (record sessionConsole) notes() consoleNotes {
+	return consoleNotes{StoppedCeremony: record.StoppedCeremony, Chosen: domain.CeremonyChoice{Definition: record.ChosenCeremony, Version: record.ChosenVersion}, Lines: decodeConsoleLines(record.Lines), Corrections: decodeCorrections(record.Corrections), LocalModel: root.ModelID(record.LocalModel)}
+}
+
+func consoleRecord(notes consoleNotes) sessionConsole {
+	return sessionConsole{Version: sessionConsoleVersion, StoppedCeremony: notes.StoppedCeremony, ChosenCeremony: notes.Chosen.Definition, ChosenVersion: notes.Chosen.Version, Lines: encodeConsoleLines(notes.Lines), Corrections: encodeCorrections(notes.Corrections), LocalModel: string(notes.LocalModel)}
 }

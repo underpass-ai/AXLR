@@ -166,11 +166,12 @@ func (j *scriptJudge) segment(segment string) string {
 		j.chdir(words[1:])
 		return ""
 	}
-	if rule := j.command(words[0], words[1:]); rule != "" {
+	if rule := j.command(commandWord(words[0]), words[1:]); rule != "" {
 		return rule
 	}
 	for i := 1; i < len(words); i++ {
-		base := filepath.Base(words[i])
+		name := commandWord(words[i])
+		base := filepath.Base(name)
 		switch {
 		case base == "cd" || base == "pushd":
 			// A cd anywhere moves the directory of what follows: bash -c
@@ -180,9 +181,39 @@ func (j *scriptJudge) segment(segment string) string {
 			// A remover after a word the judge does not know runs it, or
 			// hands it to a shell: timeout 60 rm, exec rm, eval "rm …",
 			// sudo bash -c "rm …", echo "rm …" | sh.
-			if rule := j.command(words[i], words[i+1:]); rule != "" {
+			if rule := j.command(name, words[i+1:]); rule != "" {
 				return rule
 			}
+		}
+	}
+	return ""
+}
+
+// commandWord is a command's name as the shell reads it: \rm, the usual
+// way past an alias, r\m and r""m all run rm. Until 25 December 2026
+// bash -c "\rm -rf ~/x" ran without a card.
+func commandWord(word string) string {
+	return strings.NewReplacer("\\", "", "'", "", "\"", "").Replace(word)
+}
+
+// readsWords are programs whose words are text or names, not a command.
+var readsWords = options("grep", "egrep", "fgrep", "rg", "ag", "ack", "echo", "printf", "man", "info", "which", "whereis", "type", "tldr", "git", "ls", "cat", "awk", "sed", "jq", "test", "[", "apt", "apt-get", "apt-cache", "dpkg", "rpm", "dnf", "yum", "pacman", "brew", "pip", "pip3", "npm", "go", "cargo", "make")
+
+// runByUnknown judges a direct call whose program the console does not
+// know as a wrapper but whose words hold a remover, or a shell with its
+// string: "proot rm -rf /x". A shell string already was judged so.
+func (j *scriptJudge) runByUnknown(base string, args []string) string {
+	if readsWords[base] || deleters[base] || writers[base] || base == "find" || base == "xargs" || shells[base] || networkWriters[base] != nil {
+		return ""
+	}
+	for i, arg := range args {
+		switch name := filepath.Base(arg); {
+		case fileRemovers[name] && j.rules[RuleDeleteOutside]:
+			if rule := j.command(arg, args[i+1:]); rule != "" {
+				return rule
+			}
+		case shells[name] && i+1 < len(args) && commandFlag(args[i+1]):
+			return destructiveScript(j.workspace, shellScript(args[i+1:]), j.cwd, j.rules, j.privateTmp)
 		}
 	}
 	return ""
@@ -199,6 +230,18 @@ func (j *scriptJudge) command(program string, args []string) string {
 	base := filepath.Base(program)
 	if rule := gitRule(base, args); rule != "" && j.rules[rule] {
 		return rule
+	}
+	if base == "git" {
+		if _, rest, script := gitCommand(args); script != "" {
+			// git -c alias.p='!git push' p
+			return destructiveScript(j.workspace, script+" "+strings.Join(rest, " "), j.cwd, j.rules, j.privateTmp)
+		}
+	}
+	if inner := passedCommand(base, args); len(inner) > 0 {
+		// xargs git push, find . -exec curl -T {} URL ;
+		if rule := j.command(inner[0], inner[1:]); rule != "" {
+			return rule
+		}
 	}
 	if j.rules[RuleNetworkWrite] && networkWrite(base, args, strings.Join(append([]string{base}, args...), " ")) {
 		return RuleNetworkWrite
@@ -413,11 +456,55 @@ func (j *scriptJudge) removesFromInput(args []string) bool {
 			i++ // the option's value
 		case strings.HasPrefix(arg, "-"):
 		default:
-			base := filepath.Base(arg)
-			return deleters[base] || writers[base]
+			return removesItsInput(args[i:])
 		}
 	}
 	return false
+}
+
+// removesItsInput reports a command, given to xargs or find -exec, that
+// deletes or writes what it receives: behind a wrapper too, or in a
+// shell's string, as in find /x -exec sh -c 'rm -rf "$1"' _ {} ; (no card
+// until 25 December 2026).
+func removesItsInput(words []string) bool {
+	if len(words) == 0 {
+		return false
+	}
+	program, args := unwrapPrivilege(words[0], words[1:])
+	base := filepath.Base(program)
+	if deleters[base] || writers[base] {
+		return true
+	}
+	if shells[base] {
+		for _, word := range strings.FieldsFunc(shellScript(args), func(r rune) bool { return strings.ContainsRune(" \t\n;|&<>()`", r) }) {
+			if name := filepath.Base(commandWord(word)); deleters[name] || writers[name] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// passedCommand is the command xargs or a find's first -exec runs, nil
+// for any other program.
+func passedCommand(base string, args []string) []string {
+	switch base {
+	case "xargs":
+		return afterOptions(args, options("-I", "-n", "-P", "-L", "-d", "-E", "-s", "-a"))
+	case "find":
+		for i, arg := range args {
+			if arg == "-exec" || arg == "-execdir" || arg == "-ok" || arg == "-okdir" {
+				words := args[i+1:]
+				for end, word := range words {
+					if word == ";" || word == "+" || word == "\\;" {
+						return words[:end]
+					}
+				}
+				return words
+			}
+		}
+	}
+	return nil
 }
 
 // findDeletes reports a find that deletes what it finds.
@@ -427,7 +514,7 @@ func findDeletes(args []string) bool {
 			return true
 		}
 		if (arg == "-exec" || arg == "-execdir" || arg == "-ok" || arg == "-okdir") && i+1 < len(args) {
-			if base := filepath.Base(args[i+1]); deleters[base] || writers[base] {
+			if removesItsInput(args[i+1:]) {
 				return true
 			}
 		}

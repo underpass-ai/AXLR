@@ -129,7 +129,7 @@ func (m AppModel) skillsCommand(args string) (tea.Model, tea.Cmd) {
 		}
 		request, err := parsePublishArguments(fields[1:])
 		if err != nil {
-			m.Status.Error = err.Error()
+			m.Status.Error = m.Theme.ErrorText(err)
 			return m, nil
 		}
 		run = func(ctx context.Context) (skillsOutcome, error) {
@@ -178,9 +178,9 @@ func (m AppModel) completeSkills(outcome skillsOutcome, err error) AppModel {
 	open := m.overlay == "tools" && !m.toolsBrowsing
 	switch {
 	case err != nil:
-		m.Status.Error = err.Error()
+		m.Status.Error = m.Theme.ErrorText(err)
 		if open {
-			m.Info.SetContent(err.Error())
+			m.Info.SetContent(m.Theme.ErrorText(err))
 		}
 	case outcome.staged != nil && open:
 		m.skillsStaged, m.skillsAsking = outcome.staged, true

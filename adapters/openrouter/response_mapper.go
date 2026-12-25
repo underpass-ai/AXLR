@@ -62,6 +62,9 @@ func mapResponse(wire responseDTO) (domain.CompletionResult, error) {
 		}
 		message.Content += outputLimitNote
 	}
+	if message.Content == "" && choice.Message.Content != nil && len(message.ToolCalls) == 0 && choice.FinishReason == "stop" {
+		message.Content = provider.EmptyAnswerNote
+	}
 	if err := message.Validate(); err != nil {
 		return domain.CompletionResult{}, err
 	}

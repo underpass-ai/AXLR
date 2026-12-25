@@ -41,44 +41,17 @@ func (s Successors) Continue(ctx context.Context, predecessor domain.Session) (d
 			return domain.Session{}, err
 		}
 	}
-	if err := session.SetInstance(domain.SessionInstance{Predecessor: state.ID}); err != nil {
+	if err := session.SetInstance(domain.SessionInstance{Predecessor: state.ID, Handoff: application.ContinuedNote(predecessor), Continuations: application.Continuations(predecessor)}); err != nil {
 		return domain.Session{}, err
 	}
-	if policy, has := predecessor.Policy(); has {
-		if err := session.SetPolicy(policy); err != nil {
-			return domain.Session{}, err
+	var ledger domain.UsageLedger
+	if s.Usage != nil {
+		if loaded, err := s.Usage.LoadUsage(ctx, state.ID); err == nil {
+			ledger = loaded
 		}
 	}
-	if sandbox, has := predecessor.Sandbox(); has {
-		if err := session.SetSandbox(sandbox); err != nil {
-			return domain.Session{}, err
-		}
-	}
-	if skills, has := predecessor.Skills(); has {
-		if err := session.SetSkills(skills); err != nil {
-			return domain.Session{}, err
-		}
-	}
-	if routing, has := predecessor.Routing(); has {
-		if err := session.SetRouting(routing); err != nil {
-			return domain.Session{}, err
-		}
-	}
-	if correlation, has := predecessor.Correlation(); has {
-		if err := session.SetCorrelation(correlation); err != nil {
-			return domain.Session{}, err
-		}
-	}
-	if account, has := predecessor.Budget(); has {
-		var ledger domain.UsageLedger
-		if s.Usage != nil {
-			if loaded, err := s.Usage.LoadUsage(ctx, state.ID); err == nil {
-				ledger = loaded
-			}
-		}
-		if err := session.InheritBudget(account, predecessor.BudgetSpend(ledger, time.Now())); err != nil {
-			return domain.Session{}, err
-		}
+	if err := session.Inherit(predecessor.Limits(ledger, time.Now())); err != nil {
+		return domain.Session{}, err
 	}
 	if s.Labels != nil {
 		if labels, err := s.Labels.Load(ctx); err == nil {

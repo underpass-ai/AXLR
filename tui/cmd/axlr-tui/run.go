@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -134,6 +135,15 @@ func run(ctx context.Context, args []string, getenv func(string) string, launch 
 	}
 	if *execFlag == "" && *decideFlag == "" && (*approveFlag != "" || *jsonFlag || *modeFlag != "" || *policyFlag != "" || *budgetFlag != "" || *sandboxFlag != "" || *skillsFlag != "" || *routingFlag != "" || *correlationFlag != "" || *steerFlag != "") {
 		return fail(errors.New("--approve, --json, --mode, --policy, --budget, --sandbox, --routing, --skills, --correlation and --steer-file go with --exec or --decide"))
+	}
+	blankExec := false
+	flags.Visit(func(f *flag.Flag) {
+		blankExec = blankExec || f.Name == "exec" && strings.TrimSpace(*execFlag) == ""
+	})
+	if blankExec {
+		// Blank, it asked the model nothing and paid for its answer;
+		// empty, it opened the console in a script.
+		return fail(errors.New("--exec needs a prompt"))
 	}
 	if *callFlag != "" && *decideFlag == "" {
 		return fail(errors.New("--call goes with --decide"))
@@ -684,6 +694,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, launch 
 			}
 		case errors.Is(loadErr, domain.ErrSessionHeld):
 			return fail(fmt.Errorf("session %s is open in another console: close it there, or launch without --continue/--session for a new session", id))
+		case errors.Is(loadErr, fs.ErrNotExist):
+			return fail(fmt.Errorf("session %s is not saved on this machine (%s): list the saved ones with Ctrl+O in the console, or launch without --session", id, filepath.Join(stateBase, "axlr", "sessions")))
 		case loadErr != nil:
 			return fail(loadErr)
 		default:
@@ -741,7 +753,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, launch 
 		if err != nil {
 			return fail(err)
 		}
-		ceremonies.Plans = plans
+		ceremonies.Plans, ceremonies.Usage = plans, store
 		planner := settings.Planner()
 		if _, local := routes[root.ModelID(planner)]; planner != "" && !local && key == "" {
 			fmt.Fprintf(stderr, "axlr-tui: plan.model %s needs OPENROUTER_API_KEY; /plan uses the session model\n", planner)
@@ -862,7 +874,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, launch 
 	var planPanel terminal.PlanPanelPort
 	if ceremonies != nil && ceremonies.Plans != nil {
 		benches := planWorkbenches{repairWorkbenches{env: compose.ExecEnvironment(getenv), manager: manager, registrations: registrations, labels: sessionLabels, models: models, windows: locals.Windows, store: loggedStore, trace: trace, validator: validator, approval: approvalSettings, profiles: pluginManager.Profiles, catalog: axlrCatalog, configPath: configPath, getenv: getenv, reviewerModel: settings.ReviewerModel, policy: repairPolicy, plans: ceremonies.Plans, compact: ceremonies.Compact, calibration: calibration, turnToolCalls: settings.TurnToolCalls, sandbox: sandbox, usage: store, maxSessionUSD: settings.MaxSessionUSD, appLog: appLog}}
-		planRunner = &application.PlanRunner{Plans: ceremonies.Plans, Store: loggedStore, Workbench: benches, RunToken: hex.EncodeToString(runToken[:]), Liveness: runLock, Lifetime: ctx}
+		planRunner = &application.PlanRunner{Plans: ceremonies.Plans, Store: loggedStore, Workbench: benches, Usage: store, RunToken: hex.EncodeToString(runToken[:]), Liveness: runLock, Lifetime: ctx}
 		if err := planRunner.Reconcile(ctx); err != nil {
 			fmt.Fprintln(stderr, "axlr-tui: plan registry:", err)
 		}

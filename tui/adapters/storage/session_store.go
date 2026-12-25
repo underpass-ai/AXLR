@@ -34,6 +34,11 @@ type SessionStore struct {
 	// received a message, so what the console kept about it elsewhere (its
 	// label) goes too.
 	OnDiscard func(domain.SessionID)
+	// KeepEmpty keeps the sessions that never received a message, which the
+	// console discards when it lets them go. The service sets it: until 25
+	// December 2026 a session it had answered 201 for was gone after a
+	// restart.
+	KeepEmpty bool
 }
 
 var _ application.SessionStorePort = (*SessionStore)(nil)
@@ -182,7 +187,7 @@ func (s *SessionStore) Save(ctx context.Context, session domain.Session) error {
 		return e
 	}
 	exported := session.Export()
-	if e = s.writeExecution(exported.ID, executionParts{account: exported.Budget, correlation: exported.Correlation, sandbox: exported.Sandbox, skills: exported.Skills, routing: exported.Routing, lastingFailure: exported.LastingFailure}); e != nil {
+	if e = s.writeExecution(exported.ID, executionOf(exported)); e != nil {
 		return e
 	}
 	dir, e := os.Open(s.dir)
@@ -198,10 +203,30 @@ func (s *SessionStore) Load(ctx context.Context, id domain.SessionID) (domain.Se
 	if e := s.check(ctx); e != nil {
 		return domain.Session{}, e
 	}
+	claimed := s.locks[id] == nil
+	if claimed {
+		// Only a saved session has a lock to take. Until 25 December 2026
+		// loading an unknown ID left its lock file and an open descriptor.
+		if _, e := domain.NewSessionID(string(id)); e != nil {
+			return domain.Session{}, e
+		}
+		if _, e := os.Lstat(filepath.Join(s.dir, string(id)+".json")); e != nil {
+			return domain.Session{}, e
+		}
+	}
 	if e := s.claim(id); e != nil {
 		return domain.Session{}, e
 	}
-	return s.read(id)
+	session, e := s.read(id)
+	if claimed && errors.Is(e, os.ErrNotExist) {
+		// Deleted by its holder between the look and the lock.
+		if _, gone := os.Lstat(filepath.Join(s.dir, string(id)+".json")); errors.Is(gone, os.ErrNotExist) {
+			lock := s.locks[id]
+			delete(s.locks, id)
+			return domain.Session{}, errors.Join(e, lock.close())
+		}
+	}
+	return session, e
 }
 func (s *SessionStore) read(id domain.SessionID) (domain.Session, error) {
 	file, e := openNoFollow(filepath.Join(s.dir, string(id)+".json"), os.O_RDONLY, 0)
@@ -253,7 +278,6 @@ func (s *SessionStore) read(id domain.SessionID) (domain.Session, error) {
 		return domain.Session{}, e
 	}
 	parts, e := s.readExecution(id)
-	account, correlation, sandbox := parts.account, parts.correlation, parts.sandbox
 	if e != nil {
 		return domain.Session{}, e
 	}
@@ -261,38 +285,8 @@ func (s *SessionStore) read(id domain.SessionID) (domain.Session, error) {
 	if e != nil {
 		return domain.Session{}, e
 	}
-	if policy != nil {
-		if e = session.SetPolicy(*policy); e != nil {
-			return domain.Session{}, e
-		}
-	}
-	if account != nil {
-		if e = session.RestoreBudget(*account); e != nil {
-			return domain.Session{}, e
-		}
-	}
-	if correlation != nil {
-		if e = session.SetCorrelation(*correlation); e != nil {
-			return domain.Session{}, e
-		}
-	}
-	if sandbox != nil {
-		if e = session.SetSandbox(*sandbox); e != nil {
-			return domain.Session{}, e
-		}
-	}
-	if parts.skills != nil {
-		if e = session.SetSkills(*parts.skills); e != nil {
-			return domain.Session{}, e
-		}
-	}
-	if parts.routing != nil {
-		if e = session.SetRouting(*parts.routing); e != nil {
-			return domain.Session{}, e
-		}
-	}
-	if parts.lastingFailure != "" {
-		session.FailLasting(parts.lastingFailure)
+	if e = parts.apply(&session, policy); e != nil {
+		return domain.Session{}, e
 	}
 	return session, nil
 }
@@ -395,7 +389,7 @@ func (s *SessionStore) Close() error {
 // two empty sessions were left behind that way).
 func (s *SessionStore) releaseLock(id domain.SessionID, lock *sessionLock) error {
 	var errs []error
-	empty := s.isEmpty(id)
+	empty := !s.KeepEmpty && s.isEmpty(id)
 	if empty {
 		if err := os.Remove(filepath.Join(s.dir, string(id)+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
@@ -407,16 +401,17 @@ func (s *SessionStore) releaseLock(id domain.SessionID, lock *sessionLock) error
 		if s.OnDiscard != nil {
 			s.OnDiscard(id)
 		}
-		_ = os.Remove(s.timesPath(id))
-		_ = os.Remove(s.modePath(id))
-		_ = os.Remove(s.ceremonyPath(id))
-		_ = os.Remove(s.instancePath(id))
-		_ = os.Remove(s.consolePath(id))
-		_ = os.Remove(s.policyPath(id))
-		_ = os.Remove(s.usagePath(id))
+		for _, path := range s.sidecars(id) {
+			_ = os.Remove(path)
+		}
 		_ = os.Remove(filepath.Join(s.dir, string(id)+".lock"))
 	}
 	return errors.Join(errs...)
+}
+
+// sidecars are the files a session keeps beside its own.
+func (s *SessionStore) sidecars(id domain.SessionID) []string {
+	return []string{s.timesPath(id), s.modePath(id), s.ceremonyPath(id), s.instancePath(id), s.consolePath(id), s.policyPath(id), s.executionPath(id), s.usagePath(id), s.receiptPath(id)}
 }
 
 func (s *SessionStore) isEmpty(id domain.SessionID) bool {

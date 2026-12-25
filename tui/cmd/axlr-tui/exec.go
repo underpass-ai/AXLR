@@ -20,13 +20,12 @@ import (
 // run was not allowed to take (the session keeps the pending call for
 // --session, or for the console).
 const (
-	execCompleted        = 0
-	execFailed           = 1
-	execNeedsDecision    = 3
-	approveNone          = "none"
-	approveLocal         = "local"
-	approveAll           = "all"
-	execMaximumSuccessor = 4
+	execCompleted     = 0
+	execFailed        = 1
+	execNeedsDecision = 3
+	approveNone       = "none"
+	approveLocal      = "local"
+	approveAll        = "all"
 )
 
 // execOutput is where --exec writes the answer or its JSON events.
@@ -405,48 +404,53 @@ func execLoop(ctx context.Context, first execStep, start application.StartTurnUs
 	var err error
 	var predecessors []domain.SessionID
 	var spanned []domain.Session
-	step := first
-	for successors := 0; ; successors++ {
-		fmt.Fprintln(stderr, "axlr-tui: session", session.ID())
-		write(execEvent{Type: "session", Session: string(session.ID())})
+	step, announced := first, false
+	asked := func(text root.Text) func(context.Context, *domain.Session, func(application.Event) error) error {
+		return func(ctx context.Context, s *domain.Session, emit func(application.Event) error) error {
+			return start.Execute(ctx, s, text, emit)
+		}
+	}
+	for successors := 0; ; {
+		if !announced {
+			fmt.Fprintln(stderr, "axlr-tui: session", session.ID())
+			write(execEvent{Type: "session", Session: string(session.ID())})
+			announced = true
+		}
 		err = step(ctx, &session, emit)
 		if err == nil && (session.Status() == domain.StatusStreaming || session.Status() == domain.StatusApproval) {
 			err = agent.Execute(ctx, &session, emit)
 		}
-		capped, ok := application.IsContextCap(err)
-		if !ok {
+		if capped, ok := application.IsContextCap(err); ok {
+			if successors == domain.MaxContinuations {
+				err = errors.New("the prompt kept reaching the context cap in successor sessions")
+				break
+			}
+			fmt.Fprintln(stderr, "axlr-tui:", capped.Error())
+			write(execEvent{Type: "session.continued", Session: string(capped.Successor.ID())})
+			predecessors = append(predecessors, session.ID())
+			spanned = append(spanned, session)
+			session = capped.Successor
+			correlation = execCorrelationOf(session)
+			text, textErr := root.NewText(capped.Prompt)
+			if textErr != nil {
+				err = textErr
+				break
+			}
+			step, announced = asked(text), false
+			successors++
+			continue
+		}
+		if err != nil || domain.NewExecutionResult(session, nil).Status != domain.ExecutionCompleted {
 			break
 		}
-		if successors == execMaximumSuccessor {
-			err = errors.New("the prompt kept reaching the context cap in successor sessions")
-			break
-		}
-		fmt.Fprintln(stderr, "axlr-tui:", capped.Error())
-		write(execEvent{Type: "session.continued", Session: string(capped.Successor.ID())})
-		predecessors = append(predecessors, session.ID())
-		spanned = append(spanned, session)
-		session = capped.Successor
-		correlation = execCorrelationOf(session)
-		text, textErr := root.NewText(capped.Prompt)
-		if textErr != nil {
-			err = textErr
-			break
-		}
-		step = func(ctx context.Context, s *domain.Session, emit func(application.Event) error) error {
-			return start.Execute(ctx, s, text, emit)
-		}
-	}
-	// A message that came after the last step: the run answers it before
-	// it ends.
-	for err == nil && domain.NewExecutionResult(session, nil).Status == domain.ExecutionCompleted {
+		// A message that came after the last step: the run answers it
+		// before it ends, in a successor too when it reaches the cap
+		// (until 25 December 2026 the run failed there).
 		text, ok := steer.Take()
 		if !ok {
 			break
 		}
-		err = start.Execute(ctx, &session, text, emit)
-		if err == nil && (session.Status() == domain.StatusStreaming || session.Status() == domain.StatusApproval) {
-			err = agent.Execute(ctx, &session, emit)
-		}
+		step, successors = asked(text), 0
 	}
 	if !asJSON {
 		_, _ = io.WriteString(out, "\n")

@@ -14,6 +14,11 @@ import (
 // person nor the model takes it for complete.
 const OutputLimitNote = "[AXLR] The model's output limit cut this answer short."
 
+// EmptyAnswerNote is the text of a turn the model ended without any, as
+// some do after a tool call that says it all. Until 25 December 2026 such an
+// answer failed the turn ("invalid assistant message") with its work done.
+const EmptyAnswerNote = "[AXLR] The model ended its turn without writing an answer."
+
 // MalformedArgumentsKey names the object that stands in for a call's
 // arguments when they are not a JSON object. The console's tool resolution
 // (tui/application/host_tool_resolution.go) refuses a call that carries it

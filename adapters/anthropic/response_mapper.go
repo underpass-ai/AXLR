@@ -74,6 +74,9 @@ func mapResponse(wire responseDTO, rawBlocks []json.RawMessage, host string) (do
 	if cut && len(message.ToolCalls) == 0 {
 		content = join(content, provider.OutputLimitNote)
 	}
+	if content == "" && len(message.ToolCalls) == 0 && wire.StopReason == "end_turn" {
+		content = provider.EmptyAnswerNote
+	}
 	text, err := domain.NewText(content)
 	if err != nil {
 		return domain.CompletionResult{}, err

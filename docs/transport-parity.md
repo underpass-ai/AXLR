@@ -51,14 +51,14 @@ are the same values returned by the REST API.
 | `StartTurn` | `axlr_start_turn` | `session_id`, `prompt`, `expected_revision`, `idempotency_key` | Start the existing model/tool loop |
 | `StreamEvents` | `axlr_stream_events` | `session_id` | Replay/follow the journal with a resume cursor |
 | `DecideSessionTool` | `axlr_decide_session_tool` | `session_id`, `call_id`, `decision`, `expected_revision`, `idempotency_key` | Approve/deny the exact pending call |
-| `CancelSessionTurn` | `axlr_cancel_session_turn` | `session_id`, `expected_revision` | Cancel without undoing completed effects |
+| `CancelSessionTurn` | `axlr_cancel_session_turn` | `session_id`, `expected_revision` | Cancel without undoing completed effects; `interrupted` when the turn already ended so |
 | `CloseSession` | `axlr_close_session` | `session_id`, `expected_revision` | End the session's MADE instance; the transcript stays |
 | `ListSessions` | `axlr_list_sessions` | — | List owned sessions newest first (all for `admin`); optional `cursor` and `limit` (1–200, default 50) |
 | `SetSessionTitle` | `axlr_set_session_title` | `session_id`, `title`, `expected_revision`, `idempotency_key` | Set the title automatic titling never replaces |
 | `ChangeSessionModel` | `axlr_change_session_model` | `session_id`, `model`, `expected_revision` | Change the model of the next turns, between turns |
 | `SetSessionMode` | `axlr_set_session_mode` | `session_id`, `mode`, `expected_revision` | Set `normal`, `review`, `writer` or `research`, between turns |
 | `GetLimits` | `axlr_get_limits` | `session_id` | Read the session's limits and known cost |
-| `GrantSessionBudget` | `axlr_grant_session_budget` | `session_id`, `usd`, `idempotency_key` | Allow more dollars than `max_session_usd` (`approver`), audited |
+| `GrantSessionBudget` | `axlr_grant_session_budget` | `session_id`, `usd`, `idempotency_key` | Allow more dollars than `max_session_usd` (`approver`), audited; `grant_incomplete` for the key of a grant that failed |
 | `StartCeremony` | `axlr_start_ceremony` | — | Start a debug or delivery ceremony with its brief |
 | `GetCeremony` | `axlr_get_ceremony` | — | Read a session's ceremony: step, state and receipts |
 | `GetApprovalPolicy` | `axlr_get_approval_policy` | — | Read which tools run without an approver |

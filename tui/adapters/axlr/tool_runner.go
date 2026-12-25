@@ -74,6 +74,14 @@ func (r ToolRunner) Execute(ctx context.Context, id domain.ToolIdentity, args ro
 		}
 		request.Arguments = encoded
 	}
+	reserved, release, err := r.Executor.Reserve(ctx)
+	if err != nil {
+		// Cancelled while another command ran: it never started, so its
+		// effect is known. Until 25 December 2026 it was reported uncertain.
+		return notStarted(request, err)
+	}
+	defer release()
+	ctx = reserved
 	change := r.prepareChange(ctx, id, args)
 	response := r.execute(ctx, id, request)
 	if response.Status == "timed_out" {
@@ -125,6 +133,23 @@ func (r ToolRunner) Execute(ctx context.Context, id domain.ToolIdentity, args ro
 	}
 	out.Content, err = root.NewText(r.namedGuideRoot(id, string(content)))
 	return out, err
+}
+
+// Reserve waits for the turn of the executor, which runs one request at a
+// time, and holds it for the calls made with the context it returns: the
+// caller's deadline can count from when its call starts.
+func (r ToolRunner) Reserve(ctx context.Context) (context.Context, func(), error) {
+	if r.Executor == nil {
+		return nil, nil, errors.New("tool executor is required")
+	}
+	return r.Executor.Reserve(ctx)
+}
+
+// notStarted is the outcome of a call that never had its turn.
+func notStarted(request dto.Request, cause error) (domain.ToolOutcome, error) {
+	now := time.Now().UTC()
+	content, err := json.Marshal(dto.Response{ProtocolVersion: runtime.ProtocolVersion, RequestID: request.RequestID, Tool: request.Tool, Status: "cancelled", StartedAt: now, FinishedAt: now, Error: &dto.Failure{Code: "cancelled", Message: "the call did not run: it was cancelled before it started: " + cause.Error()}})
+	return domain.ToolOutcome{Content: root.Text(content), IsError: true}, err
 }
 
 // execute runs the request, a command of an execution with a sandbox under

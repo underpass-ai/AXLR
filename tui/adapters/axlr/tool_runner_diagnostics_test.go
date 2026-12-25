@@ -41,7 +41,8 @@ func TestToolRunnerRecordsBalancedExecutionWithDefiniteFailureAndCancellation(t 
 			}
 			id, _ := domain.NewLocalToolIdentity("read")
 			out, err := (ToolRunner{Executor: exe, Diagnostics: trace}).Execute(ctx, id, jsonValue(t, `{"path":"absent"}`))
-			if err != nil || !out.IsError || out.Uncertain != tc.cancel {
+			// Cancelled before it started, it did nothing either.
+			if err != nil || !out.IsError || out.Uncertain {
 				t.Fatal("tool semantics changed", out, err)
 			}
 			parent.End(application.DiagnosticErrorNone)

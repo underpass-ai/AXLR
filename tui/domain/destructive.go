@@ -3,6 +3,7 @@ package domain
 import (
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -101,7 +102,23 @@ func DestructiveReasonOf(workspace Workspace, privateTmp bool, program string, a
 	for _, rule := range enabled {
 		rules[rule] = true
 	}
-	program, args = unwrapPrivilege(program, args)
+	j := scriptJudge{workspace: workspace, rules: rules, cwd: cwd, paths: args, privateTmp: privateTmp}
+	if dir := wrapperDirectory(program, args); dir != "" {
+		// env -C DIR and sudo -D DIR run the command there, a shell too.
+		j.chdir([]string{dir})
+	}
+	// flock f -c "…" is read before its wrapper is taken off, and su behind
+	// sudo after.
+	for wrapped := true; wrapped; program, args, wrapped = unwrapOnce(program, args) {
+		if script := commandString(filepath.Base(program), args); script != "" {
+			// What ssh runs is on another machine: its /tmp is no scratch
+			// of this command.
+			private := privateTmp && filepath.Base(program) != "ssh"
+			if rule := destructiveScript(workspace, script, j.cwd, rules, private); rule != "" {
+				return rule
+			}
+		}
+	}
 	base := filepath.Base(program)
 	if shells[base] {
 		script := shellScript(args)
@@ -109,61 +126,24 @@ func DestructiveReasonOf(workspace Workspace, privateTmp bool, program string, a
 			script = stdin
 		}
 		if script != "" {
-			return destructiveScript(workspace, script, cwd, rules, privateTmp)
+			return destructiveScript(workspace, script, j.cwd, rules, privateTmp)
 		}
 	}
-	j := scriptJudge{workspace: workspace, rules: rules, cwd: cwd, paths: args, privateTmp: privateTmp}
+	if base == "xargs" {
+		// Its paths come on stdin: {"program":"xargs","args":["rm"],
+		// "stdin":"/home/me/x"} ran without a card until 25 December 2026.
+		j.paths = append(append([]string{}, args...), strings.Fields(stdin)...)
+	}
 	if rule := j.command(program, args); rule != "" {
+		return rule
+	}
+	if rule := j.runByUnknown(base, args); rule != "" {
 		return rule
 	}
 	if rules[RuleDeleteOutside] && j.inlineCodeRemoves(program, args, stdin) {
 		return RuleDeleteOutside
 	}
 	return ""
-}
-
-// wrapperValues are the options of each wrapper that take the next word
-// as their value: "nice -n 10 rm" runs rm, not 10 (read as the program
-// until 14 October 2026).
-var wrapperValues = map[string]map[string]bool{
-	"sudo":  {"-u": true, "-g": true, "-C": true, "-D": true, "-h": true, "-p": true, "-r": true, "-t": true, "-T": true, "-U": true, "--user": true, "--group": true, "--chdir": true, "--host": true, "--prompt": true, "--role": true, "--type": true, "--other-user": true, "--close-from": true, "--command-timeout": true},
-	"doas":  {"-u": true, "-C": true},
-	"env":   {"-u": true, "-C": true, "-S": true, "--unset": true, "--chdir": true, "--split-string": true},
-	"nice":  {"-n": true, "--adjustment": true},
-	"time":  {"-f": true, "-o": true, "--format": true, "--output": true},
-	"nohup": {},
-}
-
-// unwrapPrivilege strips sudo, doas and env prefixes.
-func unwrapPrivilege(program string, args []string) (string, []string) {
-	for {
-		next, rest, wrapped := unwrapOnce(program, args)
-		if !wrapped {
-			return program, args
-		}
-		program, args = next, rest
-	}
-}
-
-// unwrapOnce is the program one wrapper runs and its arguments; wrapped
-// is false when program is no wrapper or runs nothing.
-func unwrapOnce(program string, args []string) (string, []string, bool) {
-	base := filepath.Base(program)
-	values, wrapper := wrapperValues[base]
-	if !wrapper || len(args) == 0 {
-		return program, args, false
-	}
-	i := 0
-	for i < len(args) && (strings.HasPrefix(args[i], "-") || (base == "env" && strings.Contains(args[i], "="))) {
-		if values[args[i]] {
-			i++ // the option's value
-		}
-		i++
-	}
-	if i >= len(args) {
-		return program, args, false
-	}
-	return args[i], args[i+1:], true
 }
 
 // shellScript is the -c string of a shell call, "" when it runs a file.
@@ -281,37 +261,64 @@ func destructiveScript(workspace Workspace, script, cwd string, rules map[string
 	return destructiveCommands(workspace, script, cwd, rules, privateTmp)
 }
 
+// gitValues are git's own options that take the next word as their value.
+var gitValues = options("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--attr-source", "--config-env", "--super-prefix")
+
+// gitCommand is the subcommand of a git call and its arguments, an alias
+// the call itself defines (-c alias.p=push) expanded; script is the shell
+// text of an alias that starts with "!".
+func gitCommand(args []string) (sub string, rest []string, script string) {
+	aliases := map[string]string{}
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case gitValues[arg]:
+			i++ // the option's value
+			if arg == "-c" && i < len(args) {
+				if name, value, set := strings.Cut(args[i], "="); set && strings.HasPrefix(strings.ToLower(name), "alias.") {
+					aliases[name[len("alias."):]] = value
+				}
+			}
+		case !strings.HasPrefix(arg, "-"):
+			sub, rest = arg, args[i+1:]
+			if value, aliased := aliases[sub]; aliased {
+				if strings.HasPrefix(value, "!") {
+					return sub, rest, value[1:]
+				}
+				if words := shellWords(value); len(words) > 0 {
+					sub, rest = words[0], append(append([]string{}, words[1:]...), rest...)
+				}
+			}
+			return sub, rest, ""
+		}
+	}
+	return "", nil, ""
+}
+
 // gitRule names the git rule a call falls under.
 func gitRule(base string, args []string) string {
 	if base != "git" {
 		return ""
 	}
-	sub := ""
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		if arg == "-C" || arg == "-c" || arg == "--git-dir" || arg == "--work-tree" {
-			i++ // the option's value
-			continue
-		}
-		if !strings.HasPrefix(arg, "-") {
-			sub = arg
-			break
-		}
-	}
+	sub, rest, _ := gitCommand(args)
 	switch sub {
-	case "push":
+	case "push", "send-pack":
 		return RuleGitPush
+	case "subtree", "lfs":
+		if len(rest) > 0 && slices.Contains(rest, "push") {
+			return RuleGitPush
+		}
 	case "reset":
-		for _, arg := range args {
-			if arg == "--hard" {
+		for _, arg := range rest {
+			if longOption(arg, "--hard", 4) {
 				return RuleGitResetHard
 			}
 		}
 	case "clean":
 		return RuleGitClean
 	case "branch":
-		for _, arg := range args {
-			if arg == "-D" || arg == "-d" || arg == "--delete" {
+		for _, arg := range rest {
+			if longOption(arg, "--delete", 3) || deletesBranch(arg) {
 				return RuleGitBranchDelete
 			}
 		}
@@ -321,21 +328,125 @@ func gitRule(base string, args []string) string {
 	return ""
 }
 
+// longOption reports an option written whole or shortened to at least
+// size letters, dashes included, as git accepts it: --del is --delete.
+func longOption(arg, name string, size int) bool {
+	return len(arg) >= size && strings.HasPrefix(name, arg)
+}
+
+// deletesBranch reports a cluster of git branch's short flags that holds
+// -d or -D: -fd deletes as -D does. -u and -t take what follows them.
+func deletesBranch(arg string) bool {
+	if len(arg) < 2 || arg[0] != '-' || arg[1] == '-' {
+		return false
+	}
+	for _, flag := range arg[1:] {
+		switch flag {
+		case 'd', 'D':
+			return true
+		case 'u', 't':
+			return false
+		}
+	}
+	return false
+}
+
+// curlValues are curl's short options that take a value, attached or as
+// the next word.
+const curlValues = "AbcCdDeEFhHKmoPQrtTuUwxXyYz"
+
+// curlWrite reports a curl that sends a body or uses a method other than
+// GET and HEAD. Its short options cluster and carry their value attached:
+// -sXPOST and -d@file ran without a card until 25 December 2026.
+func curlWrite(args []string) bool {
+	reads := func(method string) bool {
+		method = strings.ToUpper(strings.TrimPrefix(method, "="))
+		return method == "GET" || method == "HEAD"
+	}
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--request":
+			if i+1 < len(args) && !reads(args[i+1]) {
+				return true
+			}
+			i++
+		case strings.HasPrefix(arg, "--request="):
+			if !reads(strings.TrimPrefix(arg, "--request")) {
+				return true
+			}
+		case strings.HasPrefix(arg, "--data"), strings.HasPrefix(arg, "--form"), strings.HasPrefix(arg, "--upload-file"), strings.HasPrefix(arg, "--json"):
+			return true
+		case strings.HasPrefix(arg, "--") || !strings.HasPrefix(arg, "-"):
+		default:
+			for at, flag := range arg[1:] {
+				if !strings.ContainsRune(curlValues, flag) {
+					continue
+				}
+				if flag == 'd' || flag == 'F' || flag == 'T' {
+					return true
+				}
+				value := arg[at+2:]
+				if value == "" {
+					i++
+					if i < len(args) {
+						value = args[i]
+					}
+				}
+				if flag == 'X' && value != "" && !reads(value) {
+					return true
+				}
+				break
+			}
+		}
+	}
+	return false
+}
+
+// ghAPIWrite reports a `gh api` that changes something: a method other
+// than GET, or fields without one, which gh sends as a POST. A GraphQL
+// query is always a POST; only a mutation writes.
+func ghAPIWrite(args []string) bool {
+	if len(args) == 0 || args[0] != "api" {
+		return false
+	}
+	method, fields, graphql, mutation := "", false, false, false
+	for i := 1; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case (arg == "-X" || arg == "--method") && i+1 < len(args):
+			i++
+			method = args[i]
+		case strings.HasPrefix(arg, "--method="):
+			method = strings.TrimPrefix(arg, "--method=")
+		case strings.HasPrefix(arg, "-X"):
+			method = strings.TrimPrefix(arg[2:], "=")
+		case strings.HasPrefix(arg, "-f"), strings.HasPrefix(arg, "-F"), strings.HasPrefix(arg, "--field"), strings.HasPrefix(arg, "--raw-field"), strings.HasPrefix(arg, "--input"):
+			fields = true
+		case arg == "graphql":
+			graphql = true
+		}
+		mutation = mutation || strings.Contains(arg, "mutation") || strings.HasPrefix(arg, "--input") || strings.Contains(arg, "query=@")
+	}
+	switch method = strings.ToUpper(method); {
+	case graphql:
+		return mutation
+	case method == "":
+		return fields
+	}
+	return method != "GET" && method != "HEAD"
+}
+
 // networkWrite reports a network call with effect.
 func networkWrite(base string, args []string, words string) bool {
 	switch base {
 	case "curl":
-		for i, arg := range args {
-			switch {
-			case arg == "-X" || arg == "--request":
-				if i+1 < len(args) && strings.ToUpper(args[i+1]) != "GET" && strings.ToUpper(args[i+1]) != "HEAD" {
-					return true
-				}
-			case strings.HasPrefix(arg, "-X") && len(arg) > 2 && strings.ToUpper(arg[2:]) != "GET":
-				return true
-			case arg == "-d" || arg == "-F" || arg == "-T" || strings.HasPrefix(arg, "--data") || arg == "--form" || arg == "--upload-file" || strings.HasPrefix(arg, "--json"):
-				return true
-			}
+		if curlWrite(args) {
+			return true
+		}
+	case "gh":
+		if ghAPIWrite(args) {
+			return true
 		}
 	case "kubectl":
 		if kubectlRolloutWrite(args) {
@@ -343,7 +454,7 @@ func networkWrite(base string, args []string, words string) bool {
 		}
 	case "wget":
 		for _, arg := range args {
-			if strings.HasPrefix(arg, "--post-") || strings.HasPrefix(arg, "--method=") && !strings.HasSuffix(strings.ToUpper(arg), "=GET") || arg == "--method" {
+			if strings.HasPrefix(arg, "--post-") || strings.HasPrefix(arg, "--body-") || strings.HasPrefix(arg, "--method=") && !strings.HasSuffix(strings.ToUpper(arg), "=GET") || arg == "--method" {
 				return true
 			}
 		}

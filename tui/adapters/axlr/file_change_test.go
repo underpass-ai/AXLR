@@ -135,7 +135,7 @@ func TestRejectedOrCancelledWritesHaveNoReviewEvidence(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	out, err := runner.Execute(ctx, id, jsonValue(t, `{"path":"new","mode":"create","content":"x"}`))
-	if err != nil || !out.Uncertain || out.Change != nil {
+	if err != nil || !out.IsError || out.Uncertain || out.Change != nil {
 		t.Fatalf("cancelled call: %+v %v", out, err)
 	}
 }

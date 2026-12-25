@@ -23,7 +23,7 @@ const SessionBundleSuffix = ".axlr-session.json"
 func ImportedInstance(instance *domain.SessionInstance, id domain.SessionID, workspace domain.Workspace, meta SessionBundleMeta, host, source string, now time.Time) *domain.SessionInstance {
 	next := domain.SessionInstance{}
 	if instance != nil {
-		next = domain.SessionInstance{Instance: instance.Instance, Turns: instance.Turns, Closed: instance.Instance != "", LastRecord: instance.LastRecord, Recalled: instance.Recalled, RecalledMemories: instance.RecalledMemories, Predecessor: instance.Predecessor}
+		next = domain.SessionInstance{Instance: instance.Instance, Turns: instance.Turns, Closed: instance.Instance != "", LastRecord: instance.LastRecord, Recalled: instance.Recalled, RecalledMemories: instance.RecalledMemories, Predecessor: instance.Predecessor, Handoff: instance.Handoff, Continuations: instance.Continuations}
 		for _, encoded := range instance.Pending {
 			// Decoded and encoded again: an entry queued before KMP 1.0
 			// loses the memory context it carried.

@@ -36,6 +36,8 @@ type Transcript struct {
 	// each wrapped line to its row (-1 for none), so a click finds a note.
 	expanded    map[string]bool
 	expandedFor domain.SessionID
+	// Executing is the call that runs now, "" for none.
+	Executing root.ToolCallID
 	// Pastes are the long pastes sent from this console: a prompt shows
 	// each as its token, which a click opens.
 	Pastes map[string]bool
@@ -214,7 +216,7 @@ func (t *Transcript) SetSession(s domain.SessionState, draft string, theme Theme
 		}
 		for _, c := range m.ToolCalls {
 			record, result := records[string(c.ID)], results[string(c.ID)]
-			row := toolRow(s, c, record, result, theme)
+			row := toolRow(s, c, record, result, t.Executing, theme)
 			row.At = at
 			if theme.editorial() {
 				// Editorial sums finished runs up in one line.

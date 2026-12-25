@@ -405,13 +405,13 @@ func resolveCatalogTool(catalogs []CatalogState, request InstallRequest) (Catalo
 			known = known || state.Name == request.Catalog
 		}
 		if !known {
-			return CatalogState{}, CatalogEntry{}, fmt.Errorf("no catalog is named %s; settings list the catalogs", request.Catalog)
+			return CatalogState{}, CatalogEntry{}, &WordedError{Label: "noCatalog", Args: []any{request.Catalog}, Text: fmt.Sprintf("no catalog is named %s; settings list the catalogs", request.Catalog)}
 		}
-		return CatalogState{}, CatalogEntry{}, fmt.Errorf("catalog %s has no tool named %s", request.Catalog, request.Name)
+		return CatalogState{}, CatalogEntry{}, &WordedError{Label: "noToolInCatalog", Args: []any{request.Catalog, request.Name}, Text: fmt.Sprintf("catalog %s has no tool named %s", request.Catalog, request.Name)}
 	}
 	switch len(candidates) {
 	case 0:
-		return CatalogState{}, CatalogEntry{}, fmt.Errorf("no catalog has a tool named %s; axlr_catalog and /tools search find tools", request.Name)
+		return CatalogState{}, CatalogEntry{}, &WordedError{Label: "noCatalogTool", Args: []any{request.Name}, Text: fmt.Sprintf("no catalog has a tool named %s; axlr_catalog and /tools search find tools", request.Name)}
 	case 1:
 	default:
 		names := make([]string, 0, len(candidates))

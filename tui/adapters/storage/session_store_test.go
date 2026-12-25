@@ -490,3 +490,50 @@ func TestSessionStoreKeepsReasoningUntilTheModelChanges(t *testing.T) {
 		t.Fatal("changing a copy's model changed the original")
 	}
 }
+
+// Loading a session that does not exist takes no lock: until 25 December
+// 2026 it left a lock file and its descriptor open for each unknown ID.
+func TestLoadingAnUnknownSessionTakesNoLock(t *testing.T) {
+	store, dir := openStore(t)
+	id := fixture(t).Export().ID
+	if _, err := store.Load(context.Background(), id); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("%v", err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 || len(store.locks) != 0 {
+		t.Fatalf("%v, %d locks, %v", entries, len(store.locks), err)
+	}
+	// One that exists is still locked by whoever loads it first.
+	must(t, store.Save(context.Background(), fixture(t)))
+	must(t, store.Release(id))
+	store.KeepEmpty = true
+	must(t, store.Save(context.Background(), fixture(t)))
+	must(t, store.Release(id))
+	if _, err := store.Load(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	second, err := New(dir)
+	must(t, err)
+	defer second.Close()
+	if _, err := second.Load(context.Background(), id); err == nil {
+		t.Fatal("two stores loaded one session")
+	}
+}
+
+// The service keeps the sessions nobody prompted yet; the console, which
+// leaves KeepEmpty unset, discards them.
+func TestAStoreThatKeepsEmptySessionsKeepsThem(t *testing.T) {
+	store, dir := openStore(t)
+	store.KeepEmpty = true
+	id := fixture(t).Export().ID
+	must(t, store.Save(context.Background(), fixture(t)))
+	must(t, store.Close())
+	again, err := New(dir)
+	must(t, err)
+	again.KeepEmpty = true
+	for range 2 {
+		_, err = again.Load(context.Background(), id)
+		must(t, err)
+		must(t, again.Release(id))
+	}
+	must(t, again.Close())
+}

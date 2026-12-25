@@ -203,7 +203,7 @@ func TestRecoveryEndsATurnWhoseAnswerWasSaved(t *testing.T) {
 				}
 			}
 			for range 2 {
-				if err := recoverSessions(s.sessions, s.events); err != nil {
+				if err := recoverSessions(s.sessions, s.events, newUnreadableJournals(func(line string) { t.Error(line) })); err != nil {
 					t.Fatal(err)
 				}
 			}

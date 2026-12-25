@@ -223,7 +223,7 @@ func (m AppModel) publishFieldKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) 
 	case "enter":
 		value := m.Composer.Input.Value()
 		if err := application.SetPublishField(m.publishDraft, m.publishAsking, value); err != nil {
-			m.Status.Error = err.Error()
+			m.Status.Error = m.Theme.ErrorText(err)
 			return m, nil, true
 		}
 		m.Composer.Input.Reset()

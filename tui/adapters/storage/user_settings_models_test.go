@@ -100,7 +100,7 @@ func TestUserSettingsWithoutModelOptionsHaveNone(t *testing.T) {
 // option stops the launch instead of leaving the routing as it was.
 func TestUserSettingsRejectInvalidModelOptions(t *testing.T) {
 	for name, tc := range map[string]struct{ options, want string }{
-		"not an object":            {`"fast"`, "invalid settings.json JSON"},
+		"not an object":            {`"fast"`, "models holds a string and AXLR expects"},
 		"entry not an object":      {`{"z-ai/glm":5}`, "settings models z-ai/glm must be a JSON object"},
 		"invalid id":               {`{" ":{}}`, "settings models has an invalid model id"},
 		"unknown entry key":        {`{"z-ai/glm":{"providr":{}}}`, `settings models z-ai/glm has unknown key "providr"`},

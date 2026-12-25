@@ -24,6 +24,9 @@ func OpenSessions(cfg Config) (*Sessions, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The client was told its session exists: one it has not prompted yet is
+	// kept across restarts, where the console discards its own.
+	base.KeepEmpty = true
 	return &Sessions{base: base, wrapped: &sessionStore{next: base}}, nil
 }
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -70,8 +71,11 @@ func (s *UserSettingsStore) read() (UserSettings, error) {
 	}
 	settings := DefaultUserSettings()
 	decoder := json.NewDecoder(bytes.NewReader(data))
-	if err := decoder.Decode(&settings); err != nil || decoder.Decode(new(any)) != io.EOF {
-		return UserSettings{}, errors.New("invalid settings.json JSON")
+	if err := decoder.Decode(&settings); err != nil {
+		return UserSettings{}, settingsJSONError(s.Path, data, err)
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return UserSettings{}, fmt.Errorf("%s has text after its closing brace (line %d)", s.Path, lineOf(data, decoder.InputOffset()))
 	}
 	if err := settings.Validate(); err != nil {
 		return UserSettings{}, err

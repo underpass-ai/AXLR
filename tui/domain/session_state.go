@@ -84,6 +84,10 @@ type SessionState struct {
 	// by the made call's id; kept beside the snapshot, whose transcript
 	// holds the made calls whole.
 	Corrections map[axlr.ToolCallID]CallCorrection
+	// LocalModel is the local model that last served the session, "" for
+	// none: the same id without its server would name a remote provider's
+	// model, which must not receive the transcript.
+	LocalModel axlr.ModelID
 }
 
 // RestoreSession validates transcript and activity together without executing work.

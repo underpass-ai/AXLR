@@ -87,10 +87,10 @@ func (s *Server) continueCapped(capped *application.ContextCapError, op, actor, 
 	session := capped.Successor
 	next, err := newID()
 	if err != nil {
-		_, _ = s.events.Append(string(capped.Predecessor), op, "operation.failed", correlated(map[string]any{"code": "operation_failed"}, &session))
+		s.journal(string(capped.Predecessor), op, "operation.failed", correlated(map[string]any{"code": "operation_failed"}, &session))
 		return
 	}
-	_, _ = s.events.Append(string(capped.Predecessor), op, "session.continued", correlated(map[string]any{"successor_id": successor, "operation_id": next, "tokens": capped.Tokens, "cap": capped.Cap}, &session))
+	s.journal(string(capped.Predecessor), op, "session.continued", correlated(map[string]any{"successor_id": successor, "operation_id": next, "tokens": capped.Tokens, "cap": capped.Cap}, &session))
 	prompt, err := root.NewText(capped.Prompt)
 	if err != nil || prompt == "" {
 		return

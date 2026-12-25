@@ -40,8 +40,10 @@ func hiddenFromRow(tool root.ToolName, key string) bool {
 
 // toolRow condenses one call, its decision and its result into a single line:
 // status glyph, tool, a short argument summary, then size, duration and any
-// human decision. Automatic approvals are not shown.
-func toolRow(s domain.SessionState, call root.ToolCall, record *domain.PendingTool, result *root.Message, theme Theme) transcriptRow {
+// human decision. Automatic approvals are not shown. executing is the call
+// that runs now: its decision is recorded with its result, and until 25
+// December 2026 a tool running under autonomy read "waiting for approval".
+func toolRow(s domain.SessionState, call root.ToolCall, record *domain.PendingTool, result *root.Message, executing root.ToolCallID, theme Theme) transcriptRow {
 	label, memory := toolCallPresentation(s, call)
 	kind := transcriptRowPlain
 	if memory {
@@ -82,7 +84,7 @@ func toolRow(s domain.SessionState, call root.ToolCall, record *domain.PendingTo
 			facts.DurationMS, facts.HasTime = duration, true
 			details = append(details, formatDuration(duration))
 		}
-	case record != nil && record.Decision == "":
+	case record != nil && record.Decision == "" && call.ID != executing:
 		facts.State = toolAwaiting
 		// Only the first undecided call is the card's; the calls behind it
 		// wait their turn and may need no approval at all.

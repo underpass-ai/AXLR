@@ -95,7 +95,7 @@ func (m AppModel) toolsCommand(args string) (tea.Model, tea.Cmd) {
 		}
 		request, err := parseInstallArguments(fields[1:])
 		if err != nil {
-			m.Status.Error = err.Error()
+			m.Status.Error = m.Theme.ErrorText(err)
 			return m, nil
 		}
 		m.Composer.Input.Reset()
@@ -132,7 +132,7 @@ func (m AppModel) toolsCommand(args string) (tea.Model, tea.Cmd) {
 		}
 		request, err := parsePublishArguments(fields[1:])
 		if err != nil {
-			m.Status.Error = err.Error()
+			m.Status.Error = m.Theme.ErrorText(err)
 			return m, nil
 		}
 		m.Composer.Input.Reset()
@@ -354,19 +354,19 @@ func (m AppModel) completeTools(outcome toolsOutcome, err error) (AppModel, tea.
 	if err != nil && m.toolsReturn && m.overlay == "tools" {
 		// An install begun in the browser failed: back to the browser.
 		m.toolsReturn, m.toolsBrowsing, m.toolsQueue = false, true, nil
-		m.Status.Error = err.Error()
+		m.Status.Error = m.Theme.ErrorText(err)
 		return m, nil
 	}
 	if outcome.reload && err != nil && m.overlay == "tools" && m.toolsBrowsing {
 		// The browser stays: the catalogs could not be read again.
-		m.Status.Error = err.Error()
+		m.Status.Error = m.Theme.ErrorText(err)
 		return m, nil
 	}
 	if m.overlay == "tools" {
 		switch {
 		case err != nil:
 			m.toolsBrowsing = false
-			m.Info.SetContent(err.Error())
+			m.Info.SetContent(m.Theme.ErrorText(err))
 		case outcome.content != "":
 			m.toolsBrowsing = false
 			m.Info.SetContent(outcome.content)
@@ -382,7 +382,7 @@ func (m AppModel) completeTools(outcome toolsOutcome, err error) (AppModel, tea.
 			m.publishDraft, m.publishBundle, m.publishAsking = nil, nil, ""
 		}
 		if m.overlay != "tools" {
-			m.Status.Error = err.Error()
+			m.Status.Error = m.Theme.ErrorText(err)
 		}
 		return m, nil
 	}

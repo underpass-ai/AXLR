@@ -233,6 +233,10 @@ func (u ContinueTurnUseCase) Execute(ctx context.Context, session *domain.Sessio
 	if _, live := session.Ceremony(); !live {
 		messages = markSteered(messages)
 	}
+	if err := u.keepLocal(session, model); err != nil {
+		contextSpan.End(DiagnosticErrorInvalidState)
+		return interrupt(err)
+	}
 	projector := u.Context
 	if projector == nil {
 		budget := projectionBudget(u.Windows, *session)

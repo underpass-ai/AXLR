@@ -69,7 +69,20 @@ type SessionInstance struct {
 	// offers to close a turn's with its files (until 30 November 2026 only
 	// the model's axlr_remember memories were offered, issue #262).
 	Settled []SettledMemory
+	// Handoff is the console note the session's first prompt carries: what
+	// the predecessor did for the request this session continues.
+	Handoff string
+	// Continuations counts the sessions in a row that reached the context
+	// cap on the same request, this one being the last.
+	Continuations int
 }
+
+// MaxHandoffBytes bounds Handoff.
+const MaxHandoffBytes = 8 << 10
+
+// MaxContinuations is how many sessions in a row may continue one request:
+// one that keeps reaching the context cap would open sessions for ever.
+const MaxContinuations = 4
 
 // MaxSessionRecordBytes bounds LastRecord.
 const MaxSessionRecordBytes = 16 << 10
@@ -89,11 +102,14 @@ func (i SessionInstance) Validate() error {
 			return errors.New("session instance predecessor: " + err.Error())
 		}
 	}
-	if i.Turns < 0 || i.TurnIndex < 0 || i.ClaimRequests < 0 || i.ClaimCost < 0 || i.LeaseMS < 0 || i.Reports < 0 || i.ClaimAttempt < 0 {
+	if i.Turns < 0 || i.TurnIndex < 0 || i.ClaimRequests < 0 || i.ClaimCost < 0 || i.LeaseMS < 0 || i.Reports < 0 || i.ClaimAttempt < 0 || i.Continuations < 0 {
 		return errors.New("invalid session instance counters")
 	}
 	if len(i.LastRecord) > MaxSessionRecordBytes {
 		return errors.New("session record is too large")
+	}
+	if len(i.Handoff) > MaxHandoffBytes {
+		return errors.New("session handoff is too large")
 	}
 	if len(i.Pending) > MaxPendingEntries {
 		return errors.New("too many pending session entries")
@@ -122,4 +138,17 @@ func (s *Session) SetInstance(instance SessionInstance) error {
 	copied.Pending = append([]string(nil), instance.Pending...)
 	s.state.Instance = &copied
 	return nil
+}
+
+// TakeHandoff returns the predecessor's handoff once, for the session's
+// first prompt.
+func (s *Session) TakeHandoff() string {
+	if s.state.Instance == nil || s.state.Instance.Handoff == "" {
+		return ""
+	}
+	copied := *s.state.Instance
+	handoff := copied.Handoff
+	copied.Handoff = ""
+	s.state.Instance = &copied
+	return handoff
 }
