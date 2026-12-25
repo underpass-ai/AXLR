@@ -252,6 +252,24 @@ func (s *Server) handleStartTurn(w http.ResponseWriter, r *http.Request) {
 		writeError(w, requestID(r), 422, "invalid_prompt", "prompt is required")
 		return
 	}
+	body, _ := json.Marshal(input)
+	s.startTurn(w, r, turnRequest{key: key, body: body, prompt: prompt, revision: input.ExpectedRevision})
+}
+
+// turnRequest is a turn a client asked for: a prompt, or the brief of the
+// ceremony that starts with it.
+type turnRequest struct {
+	key      string
+	body     []byte
+	prompt   root.Text
+	revision uint64
+	// ceremony is the mode whose ceremony this turn starts; empty for a
+	// prompt.
+	ceremony domain.WorkMode
+}
+
+// startTurn accepts a turn once and runs it in the background.
+func (s *Server) startTurn(w http.ResponseWriter, r *http.Request, turn turnRequest) {
 	id := r.PathValue("id")
 	if _, err := domain.NewSessionID(id); err != nil {
 		writeError(w, requestID(r), 400, "invalid_id", "invalid session ID")
@@ -265,15 +283,14 @@ func (s *Server) handleStartTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := session.Export()
-	body, _ := json.Marshal(input)
-	if resource, duplicate, err := s.keys.Lookup(principal(r).ID, key, r.Method, r.URL.Path, body); err != nil {
+	if resource, duplicate, err := s.keys.Lookup(principal(r).ID, turn.key, r.Method, r.URL.Path, turn.body); err != nil {
 		writeError(w, requestID(r), 409, "idempotency_conflict", "key already used for another request")
 		return
 	} else if duplicate {
 		writeJSON(w, 202, map[string]any{"operation_id": resource, "session_id": id, "status": "accepted", "events_url": "/v1/sessions/" + id + "/events"})
 		return
 	}
-	if input.ExpectedRevision != state.Revision {
+	if turn.revision != state.Revision {
 		writeError(w, requestID(r), 409, "stale_revision", "session revision changed")
 		return
 	}
@@ -293,12 +310,15 @@ func (s *Server) handleStartTurn(w http.ResponseWriter, r *http.Request) {
 		writeError(w, requestID(r), 409, "operation_in_progress", "session already has an operation")
 		return
 	}
+	if turn.ceremony != "" && !s.ceremonyStarts(w, r, session, turn.ceremony) {
+		return
+	}
 	op, err := newID()
 	if err != nil {
 		writeError(w, requestID(r), 500, "internal_error", "unable to start operation")
 		return
 	}
-	resource, duplicate, err := s.keys.Claim(principal(r).ID, key, r.Method, r.URL.Path, body, op)
+	resource, duplicate, err := s.keys.Claim(principal(r).ID, turn.key, r.Method, r.URL.Path, turn.body, op)
 	if errors.Is(err, errIdempotencyConflict) {
 		writeError(w, requestID(r), 409, "idempotency_conflict", "key already used for a different request")
 		return
@@ -318,7 +338,7 @@ func (s *Server) handleStartTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.registerOperation(id, cancel)
-	if !s.startBackground(func() { s.runTurn(ctx, id, resource, principal(r).ID, requestID(r), prompt) }) {
+	if !s.startBackground(func() { s.runTurn(ctx, id, resource, principal(r).ID, requestID(r), turn.prompt, turn.ceremony) }) {
 		cancel()
 		s.finishOperation(id)
 		writeError(w, requestID(r), 503, "server_stopping", "server is stopping")
@@ -327,7 +347,7 @@ func (s *Server) handleStartTurn(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 202, map[string]any{"operation_id": resource, "session_id": id, "status": "accepted", "events_url": "/v1/sessions/" + id + "/events"})
 }
 
-func (s *Server) runTurn(ctx context.Context, id, op, actor, request string, prompt root.Text) {
+func (s *Server) runTurn(ctx context.Context, id, op, actor, request string, prompt root.Text, ceremony domain.WorkMode) {
 	lock := s.sessionLock(id)
 	lock.Lock()
 	defer lock.Unlock()
@@ -339,6 +359,14 @@ func (s *Server) runTurn(ctx context.Context, id, op, actor, request string, pro
 	}
 	session.SetServiceMetadata(session.Export().Owner, session.Export().Revision, op)
 	batch := newEventBatcher(s, id, op, actor, request, &session)
+	if ceremony != "" {
+		// Saved with the ceremony's first step, or not at all: a ceremony
+		// that cannot begin leaves the session in its mode.
+		if err := session.SetMode(ceremony); err != nil {
+			_, _ = s.events.Append(id, op, "operation.failed", correlated(map[string]any{"code": "operation_failed"}, &session))
+			return
+		}
+	}
 	err = errors.Join(s.deps.Start.Execute(ctx, &session, prompt, batch.Emit), batch.Flush())
 	if capped, ok := application.IsContextCap(err); ok {
 		s.continueCapped(capped, op, actor, request)

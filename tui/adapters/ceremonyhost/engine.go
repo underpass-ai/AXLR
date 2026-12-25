@@ -52,7 +52,7 @@ func (e Engine) Ready(ctx context.Context, definition, version string) error {
 		return err
 	}
 	if digest, _ := published["digest"].(string); digest != pin.Digest {
-		return fmt.Errorf("published %s %s differs from the definition AXLR ships (digest %s)", definition, version, digest)
+		return fmt.Errorf("published %s %s: %w (digest %s)", definition, version, application.ErrCeremonyDefinitionDiffers, digest)
 	}
 	return nil
 }

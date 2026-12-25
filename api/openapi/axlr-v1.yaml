@@ -313,6 +313,50 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/SessionLimits'}
         default: {$ref: '#/components/responses/Error'}
+  /v1/sessions/{id}/ceremony:
+    parameters:
+      - {$ref: '#/components/parameters/SessionID'}
+    get:
+      operationId: getCeremony
+      description: Requires session_client or admin. The session's last ceremony, running or ended; 404 not_found when it has run none.
+      responses:
+        '200':
+          description: Where the ceremony stands and what its accepted steps left.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Ceremony'}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: startCeremony
+      description: Requires session_client or admin. Starts a turn whose brief opens a MADE ceremony the service drives. 409 ceremony_not_prepared when its definition is not published, ceremony_definition_differs when the published one is not AXLR's, ceremony_running when the session already runs one, invalid_state when the session's policy forbids axlr_step_done; 503 engine_unavailable when MADE does not answer.
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind, brief, expected_revision]
+              properties:
+                kind: {type: string, enum: [debug, delivery]}
+                brief: {type: string, minLength: 1}
+                expected_revision: {type: integer, minimum: 1}
+      responses:
+        '202':
+          description: The operation was accepted; follow the session's events.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [operation_id, session_id, status, events_url]
+                properties:
+                  operation_id: {type: string}
+                  session_id: {type: string}
+                  status: {type: string}
+                  events_url: {type: string}
+        default: {$ref: '#/components/responses/Error'}
   /v1/approval-policy:
     get:
       operationId: getApprovalPolicy
@@ -417,7 +461,7 @@ paths:
         default: {$ref: '#/components/responses/Error'}
   /v1/operations/{verb}:
     parameters:
-      - {name: verb, in: path, required: true, schema: {type: string, enum: [Read, Write, Edit, Exec, ListPlugins, CallPlugin, CreateSession, GetSession, StartTurn, StreamEvents, DecideSessionTool, CancelSessionTurn, CloseSession, ListSessions, SetSessionTitle, ChangeSessionModel, SetSessionMode, GetLimits, GrantSessionBudget, GetApprovalPolicy, ListTools, CreateToolCall, GetToolCall, DecideToolCall, Liveness, Readiness]}}
+      - {name: verb, in: path, required: true, schema: {type: string, enum: [Read, Write, Edit, Exec, ListPlugins, CallPlugin, CreateSession, GetSession, StartTurn, StreamEvents, DecideSessionTool, CancelSessionTurn, CloseSession, ListSessions, SetSessionTitle, ChangeSessionModel, SetSessionMode, GetLimits, GrantSessionBudget, StartCeremony, GetCeremony, GetApprovalPolicy, ListTools, CreateToolCall, GetToolCall, DecideToolCall, Liveness, Readiness]}}
     post:
       operationId: invokeOperation
       description: >-
@@ -529,6 +573,31 @@ components:
       type: string
       enum: [normal, review, writer, research]
       description: How the session works, normal by default. A mode is a policy over the tools, not a sandbox; the modes that start a ceremony are not accepted here.
+    Ceremony:
+      type: object
+      required: [kind, definition, version, instance_id, state, step, attempt, live, receipts]
+      properties:
+        kind: {type: string, enum: [debug, delivery]}
+        definition: {type: string}
+        version: {type: string}
+        instance_id: {type: string, description: The instance in MADE.}
+        state: {type: string, description: "MADE's state. An ended ceremony is COMPLETED, BLOCKED, CANCELLED (the model left a step open twice) or UNKNOWN (the service stopped before it journaled the end; read the instance in MADE)."}
+        step: {type: string, description: The step in progress, or the last one.}
+        attempt: {type: integer}
+        attempt_limit: {type: integer, description: Absent when the step is not repeated.}
+        live: {type: boolean}
+        receipts:
+          type: array
+          description: The accepted steps, in order.
+          items:
+            type: object
+            required: [step, attempt, call_id]
+            properties:
+              step: {type: string}
+              attempt: {type: integer}
+              state: {type: string, description: The state the step led to; absent when it is repeated.}
+              call_id: {type: string, description: The axlr_step_done call.}
+              check: {type: object, description: The command the service ran and what it gave (program, args, exit_code, output_tail).}
     ApprovalMode:
       type: string
       enum: [manual, auto]
@@ -625,7 +694,7 @@ components:
         operation_id: {type: string}
         sequence: {type: integer, minimum: 1}
         time: {type: string, format: date-time}
-        type: {type: string, enum: [turn.started, model.routed, jev.final_check, text.delta, tool.requested, approval.required, tool.completed, artifact, turn.completed, turn.interrupted, operation.failed, approval.decision]}
+        type: {type: string, enum: [turn.started, model.routed, jev.final_check, text.delta, tool.requested, approval.required, approval.automatic, tool.completed, artifact, turn.completed, turn.interrupted, operation.failed, approval.decision, operation.accepted, session.continued, session.closed, budget.exhausted, budget.granted, ceremony.started, ceremony.step, ceremony.ended]}
         payload:
           type: object
           description: The event that ends a turn (approval.required, turn.completed, turn.interrupted, operation.failed) carries the execution's result in `result`. A model.routed event, before each request of a session with a routing, carries `model` and `route` (ranked, or fallback with `from`, the model that failed, and its `error`). A jev.final_check event says how Jev's final check of an answer that was due ended, its `status` passed, doubted, failed (with its `error`) or skipped (with its `reason`). An artifact event, after the tool.completed of the axlr_deliver call that delivered it, carries `call_id` and `artifact` (ExecutionArtifact). Every event of a session with a correlation carries it in `correlation`.

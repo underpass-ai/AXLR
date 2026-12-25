@@ -100,7 +100,7 @@ func (s *Server) continueCapped(capped *application.ContextCapError, op, actor, 
 	}
 	ctx, cancel := context.WithCancel(s.root)
 	s.registerOperation(successor, cancel)
-	if !s.startBackground(func() { s.runTurn(ctx, successor, next, actor, request, prompt) }) {
+	if !s.startBackground(func() { s.runTurn(ctx, successor, next, actor, request, prompt, "") }) {
 		cancel()
 		s.finishOperation(successor)
 	}

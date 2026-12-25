@@ -20,6 +20,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	root "github.com/underpass-ai/AXLR/domain"
 	"github.com/underpass-ai/AXLR/tui/adapters/axlr"
+	"github.com/underpass-ai/AXLR/tui/application"
 	"github.com/underpass-ai/AXLR/tui/domain"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
@@ -79,6 +80,7 @@ func newParityClients(t *testing.T) *parityClients {
 	execution := &countingTool{}
 	s.deps.Catalog, s.deps.Tools = catalog, execution
 	s.deps.Start.Continue.MaxSessionUSD = 5
+	s.deps.Start.Continue.Ceremonies = &application.CeremonyDriver{Engine: &stateEngine{}, Checks: &exitChecks{}}
 	server, err := s.grpcServer()
 	if err != nil {
 		t.Fatal(err)
@@ -250,7 +252,7 @@ func TestEveryServiceVerbWorksAcrossHTTPGRPCAndMCP(t *testing.T) {
 				case "CreateSession":
 					expected = 201
 					input["model"] = "test/model"
-				case "GetSession", "StartTurn", "StreamEvents", "DecideSessionTool", "CancelSessionTurn", "CloseSession", "SetSessionTitle", "ChangeSessionModel", "SetSessionMode", "GetLimits", "GrantSessionBudget":
+				case "GetSession", "StartTurn", "StreamEvents", "DecideSessionTool", "CancelSessionTurn", "CloseSession", "SetSessionTitle", "ChangeSessionModel", "SetSessionMode", "GetLimits", "GrantSessionBudget", "StartCeremony", "GetCeremony":
 					id := seedParitySession(t, c.s, op.Name == "DecideSessionTool" || op.Name == "CancelSessionTurn")
 					input["session_id"] = id
 					if op.Name == "StartTurn" {
@@ -265,6 +267,10 @@ func TestEveryServiceVerbWorksAcrossHTTPGRPCAndMCP(t *testing.T) {
 						input["title"], input["expected_revision"] = "Release notes", 1
 					} else if op.Name == "ChangeSessionModel" {
 						input["model"], input["expected_revision"] = "other/model", 1
+					} else if op.Name == "StartCeremony" {
+						input["kind"], input["brief"], input["expected_revision"], expected = "debug", "it fails", 1, 202
+					} else if op.Name == "GetCeremony" {
+						_, _ = c.s.events.Append(id, "op", "ceremony.started", map[string]any{"ceremony": ceremonyPlace{Kind: "debug", Instance: "axlr-1"}})
 					} else if op.Name == "GrantSessionBudget" {
 						input["usd"] = 2.5
 					} else if op.Name == "SetSessionMode" {
