@@ -29,6 +29,8 @@ type ToolCatalog struct {
 	// Surfaces says what the console owns of each plugin tool (the engine
 	// adapters' protocol, ceremonyhost.Surface); nil bridges every tool.
 	Surfaces func(root.PluginRef) domain.ToolSurface
+	// Optional are the servers a turn can do without; nil needs them all.
+	Optional *OptionalServers
 }
 
 var portableName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -54,7 +56,13 @@ func (c ToolCatalog) Snapshot(ctx context.Context) ([]domain.AvailableTool, erro
 			profiles := c.Profiles()
 			for _, profile := range profiles {
 				serverCtx, span := application.StartDiagnosticSpan(ctx, c.Diagnostics, application.DiagnosticActionPluginDiscovery, application.DiagnosticEvent{PluginOrdinal: pluginOrdinal(profiles, profile.ID)})
-				serverTools, err := c.Plugins.ListServer(serverCtx, profile.ID)
+				var serverTools []root.PluginTool
+				var err error
+				if c.Optional.has(profile.ID) {
+					serverTools, err = c.Optional.discover(serverCtx, profile.ID, c.Plugins.ListServer)
+				} else {
+					serverTools, err = c.Plugins.ListServer(serverCtx, profile.ID)
+				}
 				span.End(pluginDiagnosticError(errors.Join(err, ctx.Err())))
 				if err != nil {
 					return nil, err

@@ -22,4 +22,10 @@ spec:
   egress:
     - to:
         {{- toYaml .Values.networkPolicy.egressTo | nindent 8 }}
+    {{- range .Values.mcpServers }}
+    {{- with .egressTo }}
+    - to:
+        {{- toYaml . | nindent 8 }}
+    {{- end }}
+    {{- end }}
 {{- end }}

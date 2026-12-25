@@ -60,6 +60,11 @@ spec:
             - {name: model, mountPath: /secrets/model, readOnly: true}
             - {name: kmp-tls, mountPath: /secrets/kmp, readOnly: true}
             - {name: made-tls, mountPath: /secrets/made, readOnly: true}
+            {{- range .Values.mcpServers }}
+            {{- if .bearerToken }}
+            - {name: mcp-{{ .name }}, mountPath: /secrets/mcp/{{ .name }}, readOnly: true}
+            {{- end }}
+            {{- end }}
             - {name: temp, mountPath: /tmp}
       volumes:
         - name: workspace
@@ -89,6 +94,15 @@ spec:
         - name: made-tls
           secret:
             secretName: {{ required "made.tls.existingSecret is required" .Values.made.tls.existingSecret }}
+        {{- range .Values.mcpServers }}
+        {{- if .bearerToken }}
+        - name: mcp-{{ .name }}
+          secret:
+            secretName: {{ .bearerToken.existingSecret }}
+            items:
+              - {key: {{ .bearerToken.key | default "token" | quote }}, path: token}
+        {{- end }}
+        {{- end }}
         - name: temp
           emptyDir:
             sizeLimit: 64Mi

@@ -30,6 +30,7 @@ service AxlrService {
   rpc StartCeremony(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
   rpc GetCeremony(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
   rpc GetApprovalPolicy(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
+  rpc ListServers(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
   rpc ListTools(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
   rpc CreateToolCall(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
   rpc GetToolCall(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);

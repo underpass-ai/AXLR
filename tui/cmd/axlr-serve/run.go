@@ -200,7 +200,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "axlr-serve: tools unavailable:", err)
 		return 1
 	}
-	catalog := axlr.ToolCatalog{Plugins: manager, Profiles: pluginManager.Profiles, RequireWhy: true, Surfaces: ceremonyhost.Surface}
+	catalog := axlr.ToolCatalog{Plugins: manager, Profiles: pluginManager.Profiles, RequireWhy: true, Surfaces: ceremonyhost.Surface, Optional: axlr.NewOptionalServers(cfg.OptionalServers(), note)}
 	approvals := cfg.Approvals.Policy(pluginManager)
 	deps := service.Dependencies{
 		Start:   application.StartTurnUseCase{Catalog: catalog, Continue: continuation, Tools: runner, Approval: approvals},
@@ -213,6 +213,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		Sessions:     sessions,
 		Lifecycle:    lifecycle,
 		Labels:       labels,
+		Servers:      pluginManager,
 		Sandbox:      service.NewSandboxState(settings.ExecSandbox(), unconfined),
 	}
 	server, err := service.NewServer(cfg, deps)

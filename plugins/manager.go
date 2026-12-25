@@ -71,7 +71,7 @@ func NewManager(registrations []Registration) (*Manager, error) {
 	m := &Manager{slot: make(chan struct{}, 1), lifetime: lifetime, cancel: cancel, registrations: make(map[domain.PluginID]Registration), connected: make(map[domain.PluginID]bool), client: mcpclient.New()}
 	m.slot <- struct{}{}
 	for _, registration := range registrations {
-		validated, err := NewRegistration(registration.Manifest, registration.Env)
+		validated, err := validate(registration)
 		if err != nil {
 			cancel()
 			return nil, err
@@ -87,9 +87,21 @@ func NewManager(registrations []Registration) (*Manager, error) {
 	return m, nil
 }
 
+func validate(registration Registration) (Registration, error) {
+	validated, err := NewRegistration(registration.Manifest, registration.Env)
+	if err != nil {
+		return Registration{}, err
+	}
+	if registration.HTTPClient != nil && validated.Manifest.URL == "" {
+		return Registration{}, errors.New("an HTTP client needs a remote MCP server")
+	}
+	validated.HTTPClient = registration.HTTPClient
+	return validated, nil
+}
+
 // Register makes an installed MCP server available to the next tool discovery.
 func (m *Manager) Register(ctx context.Context, registration Registration) error {
-	validated, err := NewRegistration(registration.Manifest, registration.Env)
+	validated, err := validate(registration)
 	if err != nil {
 		return err
 	}
@@ -177,7 +189,7 @@ func (m *Manager) connect(ctx context.Context, id domain.PluginID) error {
 		}
 	}
 	if err != nil && ctx.Err() == nil {
-		server := mcpclient.Server{Name: name, Command: r.Manifest.Command, URL: r.Manifest.URL, Args: r.Manifest.Args, Env: r.Env}
+		server := mcpclient.Server{Name: name, Command: r.Manifest.Command, URL: r.Manifest.URL, Args: r.Manifest.Args, Env: r.Env, HTTPClient: r.HTTPClient}
 		if m.observer != nil && r.Manifest.Command != "" {
 			server.Stderr = m.observer.PluginStderr(id)
 		}

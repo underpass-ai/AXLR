@@ -13,6 +13,17 @@ data:
     {{- $_ := set $config "turn_tool_calls" .Values.limits.turnToolCalls }}
     {{- $_ := set $config "max_session_usd" .Values.limits.maxSessionUSD }}
     {{- $_ := set $config "sandbox" (dict "mode" .Values.sandbox.mode) }}
+    {{- $servers := list }}
+    {{- range .Values.mcpServers }}
+    {{- $server := dict "name" .name "url" .url "approval" (.approval | default "manual") }}
+    {{- if .bearerToken }}
+    {{- $_ := set $server "bearer_token_file" (printf "/secrets/mcp/%s/token" .name) }}
+    {{- end }}
+    {{- $servers = append $servers $server }}
+    {{- end }}
+    {{- with $servers }}
+    {{- $_ := set $config "mcp_servers" . }}
+    {{- end }}
     {{- with .Values.approvals }}
     {{- $_ := set $config "approvals" . }}
     {{- end }}

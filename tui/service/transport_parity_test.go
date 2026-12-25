@@ -64,6 +64,13 @@ type parityClients struct {
 	execution *countingTool
 }
 
+// fixedServers is one engine that answers.
+type fixedServers struct{}
+
+func (fixedServers) List(context.Context) ([]domain.PluginState, error) {
+	return []domain.PluginState{{Profile: domain.PluginProfile{ID: "kmp", Approval: domain.ApprovalManual}, Tools: []root.PluginToolName{"a"}}}, nil
+}
+
 func newParityClients(t *testing.T) *parityClients {
 	t.Helper()
 	s, ts, client, unmapped := testServer(t)
@@ -80,6 +87,7 @@ func newParityClients(t *testing.T) *parityClients {
 	execution := &countingTool{}
 	s.deps.Catalog, s.deps.Tools = catalog, execution
 	s.deps.Start.Continue.MaxSessionUSD = 5
+	s.deps.Servers = fixedServers{}
 	s.deps.Start.Continue.Ceremonies = &application.CeremonyDriver{Engine: &stateEngine{}, Checks: &exitChecks{}}
 	server, err := s.grpcServer()
 	if err != nil {

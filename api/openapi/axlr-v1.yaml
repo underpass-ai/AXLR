@@ -389,6 +389,31 @@ paths:
                         approval: {$ref: '#/components/schemas/ApprovalMode'}
                   always_ask: {type: array, items: {type: string}, description: Rules of local commands that wait for an approver even when local_exec is auto.}
         default: {$ref: '#/components/responses/Error'}
+  /v1/servers:
+    get:
+      operationId: listServers
+      description: Requires session_client or admin. Asks every registered MCP server for its tools now, up to 12 seconds each. Servers are set in the service configuration (mcp_servers); there is no operation to add or remove one.
+      responses:
+        '200':
+          description: The engines and the configured servers.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [servers]
+                properties:
+                  servers:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, required, approval, state, tools]
+                      properties:
+                        name: {type: string}
+                        required: {type: boolean, description: True for KMP and MADE. Only those hold readiness and turns.}
+                        approval: {$ref: '#/components/schemas/ApprovalMode'}
+                        state: {type: string, enum: [connected, unavailable]}
+                        tools: {type: integer, description: How many tools it offers.}
+        default: {$ref: '#/components/responses/Error'}
   /v1/tools:
     get:
       operationId: listTools
@@ -461,7 +486,7 @@ paths:
         default: {$ref: '#/components/responses/Error'}
   /v1/operations/{verb}:
     parameters:
-      - {name: verb, in: path, required: true, schema: {type: string, enum: [Read, Write, Edit, Exec, ListPlugins, CallPlugin, CreateSession, GetSession, StartTurn, StreamEvents, DecideSessionTool, CancelSessionTurn, CloseSession, ListSessions, SetSessionTitle, ChangeSessionModel, SetSessionMode, GetLimits, GrantSessionBudget, StartCeremony, GetCeremony, GetApprovalPolicy, ListTools, CreateToolCall, GetToolCall, DecideToolCall, Liveness, Readiness]}}
+      - {name: verb, in: path, required: true, schema: {type: string, enum: [Read, Write, Edit, Exec, ListPlugins, CallPlugin, CreateSession, GetSession, StartTurn, StreamEvents, DecideSessionTool, CancelSessionTurn, CloseSession, ListSessions, SetSessionTitle, ChangeSessionModel, SetSessionMode, GetLimits, GrantSessionBudget, StartCeremony, GetCeremony, GetApprovalPolicy, ListServers, ListTools, CreateToolCall, GetToolCall, DecideToolCall, Liveness, Readiness]}}
     post:
       operationId: invokeOperation
       description: >-

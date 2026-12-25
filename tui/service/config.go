@@ -51,8 +51,10 @@ type Config struct {
 	// Approvals says what runs without an approver; empty leaves every
 	// call but the loop's own reads to one.
 	Approvals ApprovalConfig `json:"approvals,omitzero"`
-	KMP       EngineConfig   `json:"kmp"`
-	MADE      EngineConfig   `json:"made"`
+	// MCPServers are the MCP servers registered besides the engines.
+	MCPServers []MCPServerConfig `json:"mcp_servers,omitempty"`
+	KMP        EngineConfig      `json:"kmp"`
+	MADE       EngineConfig      `json:"made"`
 }
 
 func LoadConfig(path string) (Config, error) {
@@ -94,8 +96,26 @@ func (c Config) Settings(file storage.UserSettings) (storage.UserSettings, error
 	return file, file.Validate()
 }
 
-// pluginIDs are the plugins the service registers.
-func (c Config) pluginIDs() []string { return []string{"kmp", "made"} }
+// engineIDs are the plugins every service needs.
+var engineIDs = []string{"kmp", "made"}
+
+// pluginIDs are the plugins the service registers, the engines first.
+func (c Config) pluginIDs() []string {
+	ids := slices.Clone(engineIDs)
+	for _, server := range c.MCPServers {
+		ids = append(ids, server.Name)
+	}
+	return ids
+}
+
+// OptionalServers are the plugins the service runs without.
+func (c Config) OptionalServers() []root.PluginID {
+	var ids []root.PluginID
+	for _, server := range c.MCPServers {
+		ids = append(ids, root.PluginID(server.Name))
+	}
+	return ids
+}
 
 // AllowsModel reports a model allowed_models admits.
 func (c Config) AllowsModel(model root.ModelID) bool {
@@ -116,7 +136,10 @@ func (c Config) Validate() error {
 	if _, err := c.Settings(storage.DefaultUserSettings()); err != nil {
 		return err
 	}
-	if err := c.Approvals.validate(c.pluginIDs()); err != nil {
+	if err := validateMCPServers(c.MCPServers, engineIDs); err != nil {
+		return err
+	}
+	if err := c.Approvals.validate(engineIDs); err != nil {
 		return err
 	}
 	if c.APIListen == "" || c.ProbeListen == "" {
