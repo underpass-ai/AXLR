@@ -26,6 +26,9 @@ type toolCall struct {
 	Approver          string              `json:"approver,omitempty"`
 	DecisionRequestID string              `json:"decision_request_id,omitempty"`
 	Result            *domain.ToolOutcome `json:"result,omitempty"`
+	// Install is the catalog tool this call installs; nil for a tool's
+	// call.
+	Install *catalogInstall `json:"install,omitempty"`
 }
 
 type callStore struct {
@@ -208,7 +211,7 @@ func (s *Server) runDirectCall(id string) {
 	if s.deps.Tools == nil {
 		return
 	}
-	result, runErr := s.deps.Tools.Execute(ctx, call.Identity, args)
+	result, runErr := s.executeDirect(ctx, call, args)
 	if runErr != nil {
 		result = domain.ToolOutcome{Content: "tool execution failed; effect unknown", IsError: true, Uncertain: true}
 	}

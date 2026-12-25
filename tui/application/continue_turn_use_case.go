@@ -310,6 +310,9 @@ func (u ContinueTurnUseCase) Execute(ctx context.Context, session *domain.Sessio
 		tools = withoutTool(withoutTool(withoutTool(tools, HostForgeToolName), HostRunToolName), HostRemoveToolName)
 		tools = withoutTool(withoutTool(withoutTool(tools, HostCatalogName), HostInstallToolName), HostPublishToolName)
 	} else {
+		if forgingOff(u.Forge) {
+			tools = withoutTool(tools, HostForgeToolName)
+		}
 		if u.Publisher == nil {
 			tools = withoutTool(tools, HostPublishToolName)
 		}

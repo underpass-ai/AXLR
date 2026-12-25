@@ -13,6 +13,9 @@ data:
     {{- $_ := set $config "turn_tool_calls" .Values.limits.turnToolCalls }}
     {{- $_ := set $config "max_session_usd" .Values.limits.maxSessionUSD }}
     {{- $_ := set $config "sandbox" (dict "mode" .Values.sandbox.mode) }}
+    {{- if .Values.allowUnconfinedForging }}
+    {{- $_ := set $config "allow_unconfined_forging" true }}
+    {{- end }}
     {{- $servers := list }}
     {{- range .Values.mcpServers }}
     {{- $server := dict "name" .name "url" .url "approval" (.approval | default "manual") }}

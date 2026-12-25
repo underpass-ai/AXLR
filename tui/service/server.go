@@ -49,6 +49,9 @@ type Dependencies struct {
 	Labels application.SessionLabelsPort
 	// Sandbox is what local commands run under, which Readiness reports.
 	Sandbox SandboxState
+	// ForgedTools are the workspace's forged tools and the catalogs they
+	// install from; the zero value has them off.
+	ForgedTools application.CatalogUseCase
 	// Servers lists the registered MCP servers for ListServers.
 	Servers ServerListPort
 }
@@ -244,6 +247,9 @@ func (s *Server) apiRoutes() *http.ServeMux {
 	mux.HandleFunc("GET /v1/sessions/{id}/ceremony", s.handleGetCeremony)
 	mux.HandleFunc("POST /v1/sessions/{id}/ceremony", s.handleStartCeremony)
 	mux.HandleFunc("GET /v1/approval-policy", s.handleGetApprovalPolicy)
+	mux.HandleFunc("GET /v1/forged-tools", s.handleListForgedTools)
+	mux.HandleFunc("GET /v1/catalog-tools", s.handleListCatalogTools)
+	mux.HandleFunc("POST /v1/catalog-installs", s.handleInstallCatalogTool)
 	mux.HandleFunc("GET /v1/servers", s.handleListServers)
 	mux.HandleFunc("GET /v1/tools", s.handleTools)
 	mux.HandleFunc("POST /v1/tool-calls", s.handleCreateToolCall)

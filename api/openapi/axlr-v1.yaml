@@ -414,6 +414,110 @@ paths:
                         state: {type: string, enum: [connected, unavailable]}
                         tools: {type: integer, description: How many tools it offers.}
         default: {$ref: '#/components/responses/Error'}
+  /v1/forged-tools:
+    get:
+      operationId: listForgedTools
+      description: Requires tool_operator or admin. Lists the tools forged or installed in the workspace. 409 forged_tools_disabled when the settings turn them off.
+      responses:
+        '200':
+          description: The registered tools.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tools, forging]
+                properties:
+                  forging: {type: boolean, description: Whether the model may forge new tools.}
+                  tools:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, description, schema, command, files, forged_at]
+                      properties:
+                        name: {type: string}
+                        description: {type: string}
+                        schema: {type: object}
+                        command: {type: array, items: {type: string}}
+                        files: {type: object, additionalProperties: {type: string}, description: Each file's SHA-256.}
+                        forged_at: {type: string}
+                        installed_by: {type: string, description: The session that forged it or the principal that asked for its install.}
+                        origin:
+                          type: object
+                          description: Absent on a tool the model forged.
+                          properties:
+                            catalog: {type: string}
+                            version: {type: string}
+                            index_generated_at: {type: string}
+                        broken: {type: string, description: Why the tool does not run; its files changed or are gone.}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/catalog-tools:
+    get:
+      operationId: listCatalogTools
+      description: Requires tool_operator or admin. Searches the catalogs' signed indexes, read again when their cache is a day old.
+      parameters:
+        - {name: query, in: query, schema: {type: string}, description: Words the name, category, tags or summary must all contain.}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      responses:
+        '200':
+          description: The newest version of each match.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tools, total, catalogs]
+                properties:
+                  total: {type: integer}
+                  tools:
+                    type: array
+                    items:
+                      type: object
+                      required: [tool_id, version, summary, program]
+                      properties:
+                        tool_id: {type: string, description: catalog/name}
+                        version: {type: string}
+                        category: {type: string}
+                        tags: {type: array, items: {type: string}}
+                        summary: {type: string}
+                        program: {type: string}
+                        requires: {type: object}
+                        network: {type: boolean}
+                        license: {type: string}
+                        installed_version: {type: string}
+                  catalogs:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, readable]
+                      properties:
+                        name: {type: string}
+                        readable: {type: boolean}
+                        generated_at: {type: string}
+                        warning: {type: string}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/catalog-installs:
+    post:
+      operationId: installCatalogTool
+      description: Requires tool_operator or admin. Checks the tool against its catalog's signed index and creates a direct call that always waits for an approver.
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [tool_id, version]
+              properties:
+                tool_id: {type: string, description: catalog/name}
+                version: {type: string}
+      responses:
+        '202':
+          description: The install waits for a decision.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CallReference'}
+        default: {$ref: '#/components/responses/Error'}
   /v1/tools:
     get:
       operationId: listTools
@@ -486,7 +590,7 @@ paths:
         default: {$ref: '#/components/responses/Error'}
   /v1/operations/{verb}:
     parameters:
-      - {name: verb, in: path, required: true, schema: {type: string, enum: [Read, Write, Edit, Exec, ListPlugins, CallPlugin, CreateSession, GetSession, StartTurn, StreamEvents, DecideSessionTool, CancelSessionTurn, CloseSession, ListSessions, SetSessionTitle, ChangeSessionModel, SetSessionMode, GetLimits, GrantSessionBudget, StartCeremony, GetCeremony, GetApprovalPolicy, ListServers, ListTools, CreateToolCall, GetToolCall, DecideToolCall, Liveness, Readiness]}}
+      - {name: verb, in: path, required: true, schema: {type: string, enum: [Read, Write, Edit, Exec, ListPlugins, CallPlugin, CreateSession, GetSession, StartTurn, StreamEvents, DecideSessionTool, CancelSessionTurn, CloseSession, ListSessions, SetSessionTitle, ChangeSessionModel, SetSessionMode, GetLimits, GrantSessionBudget, StartCeremony, GetCeremony, GetApprovalPolicy, ListServers, ListForgedTools, ListCatalogTools, InstallCatalogTool, ListTools, CreateToolCall, GetToolCall, DecideToolCall, Liveness, Readiness]}}
     post:
       operationId: invokeOperation
       description: >-
@@ -1018,3 +1122,18 @@ components:
         revision: {type: integer}
         decision: {type: string}
         result: {type: object}
+        install:
+          type: object
+          description: Only on the install of a catalog tool. What the approver decides on.
+          properties:
+            catalog: {type: string}
+            name: {type: string}
+            version: {type: string}
+            manifest_sha256: {type: string}
+            files: {type: object, additionalProperties: {type: string}}
+            command: {type: array, items: {type: string}}
+            contents: {type: array, items: {type: object, properties: {path: {type: string}, content: {type: string}}}}
+            requires: {type: object}
+            network: {type: boolean}
+            license: {type: string}
+            warnings: {type: array, items: {type: string}}

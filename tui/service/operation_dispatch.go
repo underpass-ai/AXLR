@@ -121,7 +121,7 @@ func (s *Server) invokeOperation(ctx context.Context, op operation, data []byte,
 	body := map[string]json.RawMessage{}
 	for key, value := range fields {
 		switch key {
-		case "request_id", "idempotency_key", "session_id", "call_id", "origin", "cursor", "limit":
+		case "request_id", "idempotency_key", "session_id", "call_id", "origin", "cursor", "limit", "query":
 		default:
 			body[key] = value
 		}
@@ -137,10 +137,12 @@ func (s *Server) invokeOperation(ctx context.Context, op operation, data []byte,
 		}
 		path += "?" + url.Values{"origin": []string{origin}}.Encode()
 	}
-	if op.Name == "ListSessions" {
+	if op.Name == "ListSessions" || op.Name == "ListCatalogTools" {
 		query := url.Values{}
-		if cursor := stringField(fields, "cursor"); cursor != "" {
-			query.Set("cursor", cursor)
+		for _, name := range []string{"cursor", "query"} {
+			if value := stringField(fields, name); value != "" {
+				query.Set(name, value)
+			}
 		}
 		if limit, given := fields["limit"]; given {
 			query.Set("limit", string(bytes.TrimSpace(limit)))
