@@ -89,6 +89,9 @@ func (u HostToolUseCase) Execute(ctx context.Context, session domain.Session, id
 		}
 		if err == nil {
 			result, err = hostDiscover(discoverySnapshot(session), forged, arguments)
+			if withheld := withheldTool(session, arguments); err != nil && withheld != "" {
+				err = fmt.Errorf("%s is not available in this session: its policy or work mode leaves it out, and asking again will not change that; call axlr_tools with query to see what is available", withheld)
+			}
 		}
 	case domain.HostOperationForgeTool:
 		result, err = u.hostForge(ctx, session, arguments)

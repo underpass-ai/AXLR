@@ -156,6 +156,14 @@ func (m Memory) RecordTurn(ctx context.Context, entry application.TurnEntry) (st
 	}
 	arguments := map[string]any{"about": entry.About, "actor": "axlr", "idempotency_key": entry.Key, "labels": entry.Labels, "memories": []any{memory}}
 	result, err := callPlugin(ctx, m.Tools, "kmp", "kmp_write_memory", arguments)
+	if refused := (*refusal)(nil); errors.As(err, &refused) && strings.Contains(refused.Message, leansMarker) {
+		// The files' names decide the language of so short a text: on 25
+		// December 2026 "2 files written (con espacios ñ.txt, …)" was taken
+		// for Spanish and the turn was lost. The evidence names them.
+		memory["summary"] = plainTurnSummary
+		delete(memory, "summary_en")
+		result, err = callPlugin(ctx, m.Tools, "kmp", "kmp_write_memory", arguments)
+	}
 	if err != nil {
 		var refused *refusal
 		if errors.As(err, &refused) {
@@ -179,6 +187,14 @@ func (m Memory) RecordTurn(ctx context.Context, entry application.TurnEntry) (st
 	status, _ := result["status"].(string)
 	return "", fmt.Errorf("KMP did not write the turn entry (status %q)", status)
 }
+
+// leansMarker is in the fault a strict KMP store reports when a summary
+// reads as another language than English.
+const leansMarker = "summary_en: leans to "
+
+// plainTurnSummary is a turn's summary without the names that made KMP read
+// it as another language.
+const plainTurnSummary = "This turn of the session wrote files or ran commands; the evidence lists each one with its outcome."
 
 // refusesEntry reports a refusal code that judges the entry itself (its
 // arguments invalid, the write not permitted): retried, the entry is

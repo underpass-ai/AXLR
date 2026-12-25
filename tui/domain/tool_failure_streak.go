@@ -10,6 +10,9 @@ type ToolFailureStreak struct {
 	Tool    axlr.ToolName
 	Failure string
 	Count   int
+	// Varied reports that the answers' errors differ in the values they
+	// quote, such as the name of each tool asked for.
+	Varied bool
 }
 
 // DefaultToolFailureStreak is how many answers failed alike in a row end an
