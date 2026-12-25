@@ -32,7 +32,7 @@ func ParseExecutionPolicy(raw []byte) (domain.ExecutionPolicy, error) {
 		return domain.ExecutionPolicy{}, errors.New("trailing data after the policy")
 	}
 	if err != nil {
-		return domain.ExecutionPolicy{}, contractError("the policy must be the contract's object: level, tools.allow/tools.deny and memory.team, with no other field", err)
+		return domain.ExecutionPolicy{}, contractError("the policy must be the contract's object: level, tools.allow/tools.deny, memory.team and local_exec.require_prefix, with no other field", err)
 	}
 	return DomainExecutionPolicy(wire)
 }
@@ -69,8 +69,26 @@ func DomainExecutionPolicy(wire dto.ExecutionPolicy) (domain.ExecutionPolicy, er
 		return domain.ExecutionPolicy{}, err
 	}
 	policy, err := domain.NewExecutionPolicy(level, allow, deny)
-	if err != nil || wire.Memory == nil {
-		return policy, err
+	if err != nil {
+		return domain.ExecutionPolicy{}, err
+	}
+	if wire.LocalExec != nil {
+		prefixes := make([]domain.PrefixRule, 0, len(wire.LocalExec.RequirePrefix))
+		for _, rule := range wire.LocalExec.RequirePrefix {
+			parsed, err := domain.NewPrefixRule(rule.Program, rule.Prefix)
+			if err != nil {
+				return domain.ExecutionPolicy{}, err
+			}
+			prefixes = append(prefixes, parsed)
+		}
+		// An empty local_exec is refused, not read as no rule: a policy
+		// that meant to bind the commands' form must not run unbound.
+		if policy, err = policy.WithRequiredPrefixes(prefixes); err != nil {
+			return domain.ExecutionPolicy{}, err
+		}
+	}
+	if wire.Memory == nil {
+		return policy, nil
 	}
 	team, err := domain.NewMemoryTeam(wire.Memory.Team)
 	if err != nil {
@@ -94,6 +112,15 @@ func ExecutionPolicy(policy domain.ExecutionPolicy) dto.ExecutionPolicy {
 	wire := dto.ExecutionPolicy{Level: string(policy.Level()), Tools: dto.ExecutionPolicyTools{Allow: rules(policy.Allow()), Deny: rules(policy.Deny())}}
 	if team, shared := policy.MemoryTeam(); shared {
 		wire.Memory = &dto.ExecutionPolicyMemory{Team: string(team)}
+	}
+	if prefixes := policy.RequiredPrefixes(); len(prefixes) > 0 {
+		// Written whenever the policy has it: the session's file, GetSession
+		// and the receipt's digest all come from here, and a resumed or
+		// successor session must keep the rule.
+		wire.LocalExec = &dto.ExecutionPolicyLocalExec{}
+		for _, rule := range prefixes {
+			wire.LocalExec.RequirePrefix = append(wire.LocalExec.RequirePrefix, dto.ExecutionPolicyPrefixRule{Program: rule.Program, Prefix: rule.Prefix})
+		}
 	}
 	return wire
 }

@@ -177,6 +177,38 @@ func TestSuccessorKeepsModeAndOwner(t *testing.T) {
 	}
 }
 
+// A successor runs under its predecessor's policy, require_prefix
+// included: past the context cap cargo still runs only behind its wrapper.
+func TestSuccessorKeepsRequiredPrefixes(t *testing.T) {
+	store := memoryStore{}
+	predecessor, err := domain.NewSession("0123456789abcdef0123456789abcdef", domain.Workspace(t.TempDir()), "test/model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule, err := domain.NewPrefixRule("cargo", []string{"flock", "/l"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := domain.NewExecutionPolicy(domain.PolicyActWithinPolicy, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if policy, err = policy.WithRequiredPrefixes([]domain.PrefixRule{rule}); err != nil {
+		t.Fatal(err)
+	}
+	if err := predecessor.SetPolicy(policy); err != nil {
+		t.Fatal(err)
+	}
+	successor, err := Successors{Create: application.CreateSessionUseCase{Store: store}, Store: store}.Continue(context.Background(), predecessor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, has := store[successor.ID()].Policy()
+	if rules := kept.RequiredPrefixes(); !has || len(rules) != 1 || rules[0].Program != "cargo" {
+		t.Fatalf("successor policy %+v", kept)
+	}
+}
+
 // Equip gives the continuation the same tools in both binaries: forged and
 // catalog tools only when settings enable them, memory only with KMP.
 func TestEquipFollowsSettingsAndMemory(t *testing.T) {
