@@ -137,7 +137,7 @@ func (m AppModel) forgetMemory(ref, why, command string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if _, err := application.RefAbout(ref); err != nil {
-		m.Status.Error = err.Error()
+		m.Status.Error = m.Theme.ErrorText(err)
 		return m, nil
 	}
 	m.Composer.Input.Reset()

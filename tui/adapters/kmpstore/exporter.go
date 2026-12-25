@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/underpass-ai/AXLR/tui/application"
 )
 
 // Exporter writes an about of a store as the checkout's bundle. Workspace
@@ -49,7 +51,7 @@ func (e Exporter) Export(ctx context.Context, selection Selection, about string,
 		top, _ = GitTopLevel(e.Workspace)
 	}
 	if top == "" {
-		return "", 0, errors.New("the workspace is not a git checkout: the bundle lives at <checkout>/" + BundlePath)
+		return "", 0, &application.WordedError{Label: "notACheckout", Args: []any{BundlePath}, Text: "the workspace is not a git checkout: the bundle lives at <checkout>/" + BundlePath}
 	}
 	if strings.TrimSpace(about) == "" {
 		return "", 0, errors.New("an about is required")

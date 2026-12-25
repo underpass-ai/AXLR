@@ -55,7 +55,7 @@ func (m AppModel) loadPlans() AppModel {
 	}
 	records, err := m.deps.Plans.Records(m.lifetime.ctx)
 	if err != nil {
-		m.Status.Error = err.Error()
+		m.Status.Error = m.Theme.ErrorText(err)
 		return m
 	}
 	m.PlanPanel.Records = records
@@ -175,7 +175,7 @@ func (m AppModel) planKey(k tea.KeyPressMsg) (AppModel, tea.Cmd) {
 		for _, record := range m.PlanPanel.Records {
 			if record.Status == domain.PlanInterrupted {
 				if err := m.deps.Plans.Start(m.lifetime.ctx, record.ID); err != nil {
-					m.Status.Error = err.Error()
+					m.Status.Error = m.Theme.ErrorText(err)
 					return m, nil
 				}
 				m.Status.Error = ""

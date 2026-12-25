@@ -68,8 +68,10 @@ type AppModel struct {
 	activitySpinner     spinner.Model
 	spinnerScheduled    bool
 	toolExecuting       bool
-	toolStarted         time.Time
-	toolName            string
+	// executingCall is the call toolExecuting speaks of.
+	executingCall root.ToolCallID
+	toolStarted   time.Time
+	toolName      string
 	// toolCallName and toolCallBytes describe the tool call being streamed.
 	toolCallName  string
 	toolCallBytes int
@@ -553,7 +555,9 @@ func (m AppModel) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.toolExecuting = true
 			m.toolStarted = time.Now()
 			m.toolName = singleLine(string(v.Tool.Call.Name))
+			m.executingCall = v.Tool.Call.ID
 			m.memoryActive = v.Memory
+			m.refreshTranscript()
 		}
 		if v.Kind == application.EventStreamStart {
 			// An ordinary turn takes the queued message itself before this
@@ -925,7 +929,7 @@ func (m AppModel) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cancelledAt = len(m.Header.State.Messages) + 1
 			}
 		} else if v.Err != nil && !steered && !recorded {
-			m.Status.Error = strings.Replace(v.Err.Error(), context.Canceled.Error(), m.Theme.T("status.cancelled"), 1)
+			m.Status.Error = strings.Replace(m.Theme.ErrorText(v.Err), context.Canceled.Error(), m.Theme.T("status.cancelled"), 1)
 			if v.PluginApproval != nil {
 				m.Status.Error = m.Theme.T("error.approvalRefresh") + v.Err.Error()
 			}
@@ -1184,7 +1188,7 @@ func (m AppModel) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				if command != "/autonomy" {
 					if err := settings.SetAutonomous(m.lifetime.ctx, command == "/autonomy on"); err != nil {
-						m.Status.Error = err.Error()
+						m.Status.Error = m.Theme.ErrorText(err)
 						return m, nil
 					}
 				}
@@ -1517,6 +1521,10 @@ func (m *AppModel) refreshTranscript() {
 	m.Changes.SetSession(m.Header.State)
 	m.Transcript.Pastes = m.pasted
 	m.Transcript.TurnCosts = m.turnCostLines()
+	m.Transcript.Executing = ""
+	if m.toolExecuting {
+		m.Transcript.Executing = m.executingCall
+	}
 	m.Transcript.SetSession(m.Header.State, m.draft, m.Theme)
 	if len(m.unsentPrompts) > 0 {
 		m.Transcript.AppendUnsent(m.unsentPrompts)

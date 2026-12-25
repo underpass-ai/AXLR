@@ -150,7 +150,7 @@ func (m AppModel) usageKey(k tea.KeyPressMsg) (AppModel, tea.Cmd) {
 			}
 		})
 		if err != nil {
-			m.Status.Error = err.Error()
+			m.Status.Error = m.Theme.ErrorText(err)
 			return m, nil
 		}
 		m.cost.ledger = ledger

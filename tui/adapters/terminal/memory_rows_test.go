@@ -100,3 +100,23 @@ func TestHistoricalHashedToolsKeepMemoryPresentationWithNativeSnapshot(t *testin
 		t.Fatal("unmatched historical alias gained memory identity")
 	}
 }
+
+// A call that runs under autonomy has no decision recorded until its result
+// comes: its row says it runs, not that it waits for the person (seen on 25
+// December 2026 during a 20-second command).
+func TestARunningCallIsNotWaitingForApproval(t *testing.T) {
+	m := sized()
+	defer m.zones.Close()
+	state := memoryState()
+	state.Messages = state.Messages[:2]
+	state.Activity[0].Decision = ""
+	state.Status = domain.StatusApproval
+	m = update(m, application.Event{Kind: application.EventSession, Snapshot: &state})
+	if text := m.Transcript.Viewport.GetContent(); !strings.Contains(text, "waiting for approval") {
+		t.Fatalf("a pending call: %q", text)
+	}
+	m = update(m, application.Event{Kind: application.EventToolExecutionStarted, Tool: state.Activity[0]})
+	if text := m.Transcript.Viewport.GetContent(); strings.Contains(text, "waiting for approval") || !strings.Contains(text, "running") {
+		t.Fatalf("a running call: %q", text)
+	}
+}

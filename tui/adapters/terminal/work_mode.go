@@ -28,11 +28,11 @@ func (m AppModel) switchMode(mode domain.WorkMode) (AppModel, tea.Cmd) {
 	}
 	next := *m.deps.Session
 	if err := next.SetMode(mode); err != nil {
-		m.Status.Error = err.Error()
+		m.Status.Error = m.Theme.ErrorText(err)
 		return m, nil
 	}
 	if err := m.deps.Store.Save(m.lifetime.ctx, next); err != nil {
-		m.Status.Error = err.Error()
+		m.Status.Error = m.Theme.ErrorText(err)
 		return m, nil
 	}
 	*m.deps.Session = next

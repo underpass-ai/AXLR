@@ -71,7 +71,7 @@ func (m AppModel) loadRepairs() AppModel {
 	}
 	records, err := m.deps.Repairs.Records(m.lifetime.ctx)
 	if err != nil {
-		m.Status.Error = err.Error()
+		m.Status.Error = m.Theme.ErrorText(err)
 		return m
 	}
 	m.RepairPanel.Records = records
@@ -286,7 +286,7 @@ func (m AppModel) repairKey(k tea.KeyPressMsg) (AppModel, tea.Cmd) {
 			return m, nil
 		}
 		if err := m.deps.Repairs.Recover(m.lifetime.ctx, record.ID); err != nil {
-			m.Status.Error = err.Error()
+			m.Status.Error = m.Theme.ErrorText(err)
 			return m, nil
 		}
 		m.Status.Error = ""
@@ -298,7 +298,7 @@ func (m AppModel) repairKey(k tea.KeyPressMsg) (AppModel, tea.Cmd) {
 			return m, nil
 		}
 		if err := m.deps.Repairs.Install(m.lifetime.ctx, target.ID); err != nil {
-			m.Status.Error = err.Error()
+			m.Status.Error = m.Theme.ErrorText(err)
 			return m, nil
 		}
 		m.Status.Error = ""
@@ -324,7 +324,7 @@ func (m AppModel) decideRepair(approve bool, reason string) AppModel {
 		return m
 	}
 	if err := m.deps.Repairs.Decide(m.lifetime.ctx, record.ID, approve, reason); err != nil {
-		m.Status.Error = err.Error()
+		m.Status.Error = m.Theme.ErrorText(err)
 		return m
 	}
 	m.Status.Error = ""

@@ -57,12 +57,12 @@ func (m AppModel) exportSessionBundle(id string) (tea.Model, tea.Cmd) {
 	if id = strings.TrimSpace(id); id != "" {
 		parsed, err := domain.NewSessionID(id)
 		if err != nil {
-			m.Status.Error = err.Error()
+			m.Status.Error = m.Theme.ErrorText(err)
 			return m, nil
 		}
 		target = parsed
 	}
-	export := application.ExportSessionBundleUseCase{Codec: m.deps.SessionBundles, Files: m.deps.ExportFiles, Labels: m.deps.SessionLabels, Sessions: m.deps.Sessions, Host: m.deps.Hostname}
+	export := application.ExportSessionBundleUseCase{Codec: m.deps.SessionBundles, Files: m.deps.ExportFiles, Labels: m.deps.SessionLabels, Sessions: m.deps.Sessions, Usage: m.deps.Usage, Host: m.deps.Hostname}
 	written, err := export.Execute(m.lifetime.ctx, open, target)
 	if err != nil {
 		m.Status.Notice = ""
@@ -89,5 +89,5 @@ func (m AppModel) exportFailure(err error, typed string) string {
 			return m.Theme.Tf("export.notFolder", m.workspacePath(pathErr.Path))
 		}
 	}
-	return m.Theme.Tf("export.failed", err.Error())
+	return m.Theme.Tf("export.failed", m.Theme.ErrorText(err))
 }

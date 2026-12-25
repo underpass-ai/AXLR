@@ -47,7 +47,7 @@ func (u ExportSessionUseCase) Execute(ctx context.Context, state domain.SessionS
 		return "", errors.New("export requires a file port")
 	}
 	if state.ID == "" || len(state.Messages) == 0 {
-		return "", errors.New("the session has nothing to export yet")
+		return "", errNothingToExport
 	}
 	now := time.Now()
 	if u.Now != nil {

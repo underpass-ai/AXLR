@@ -125,11 +125,11 @@ func (m AppModel) armCeremony(listed []application.CeremonyDefinitionSummary, ar
 	}
 	next := *m.deps.Session
 	if err := next.ChooseCeremony(name, version); err != nil {
-		m.Status.Error = err.Error()
+		m.Status.Error = m.Theme.ErrorText(err)
 		return m, nil
 	}
 	if err := m.deps.Store.Save(m.lifetime.ctx, next); err != nil {
-		m.Status.Error = err.Error()
+		m.Status.Error = m.Theme.ErrorText(err)
 		return m, nil
 	}
 	*m.deps.Session = next
@@ -191,7 +191,7 @@ func (m AppModel) publishCeremony(path string) (tea.Model, tea.Cmd) {
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		m.Status.Error = err.Error()
+		m.Status.Error = m.Theme.ErrorText(err)
 		return m, nil
 	}
 	m.Composer.Input.Reset()
