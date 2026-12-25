@@ -275,22 +275,15 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request, turn turnRequ
 		writeError(w, requestID(r), 400, "invalid_id", "invalid session ID")
 		return
 	}
-	lock := s.sessionLock(id)
-	lock.Lock()
-	defer lock.Unlock()
-	session, ok := s.ownedSession(w, r)
+	accepted := func(op string) {
+		writeJSON(w, 202, map[string]any{"operation_id": op, "session_id": id, "status": "accepted", "events_url": "/v1/sessions/" + id + "/events"})
+	}
+	session, unlock, ok := s.lockForOperation(w, r, turn.key, turn.body, func() (domain.Session, bool) { return s.ownedSession(w, r) }, accepted)
 	if !ok {
 		return
 	}
-	state := session.Export()
-	if resource, duplicate, err := s.keys.Lookup(principal(r).ID, turn.key, r.Method, r.URL.Path, turn.body); err != nil {
-		writeError(w, requestID(r), 409, "idempotency_conflict", "key already used for another request")
-		return
-	} else if duplicate {
-		writeJSON(w, 202, map[string]any{"operation_id": resource, "session_id": id, "status": "accepted", "events_url": "/v1/sessions/" + id + "/events"})
-		return
-	}
-	if turn.revision != state.Revision {
+	defer unlock()
+	if turn.revision != session.Export().Revision {
 		writeError(w, requestID(r), 409, "stale_revision", "session revision changed")
 		return
 	}
@@ -301,13 +294,6 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request, turn turnRequ
 	if denied := s.deniedModel(session); denied != "" {
 		// The list may have changed since the session was created.
 		writeError(w, requestID(r), 422, "invalid_model", modelNotAllowed(denied))
-		return
-	}
-	s.mu.Lock()
-	_, active := s.operations[id]
-	s.mu.Unlock()
-	if active {
-		writeError(w, requestID(r), 409, "operation_in_progress", "session already has an operation")
 		return
 	}
 	if turn.ceremony != "" && !s.ceremonyStarts(w, r, session, turn.ceremony) {
@@ -328,7 +314,7 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request, turn turnRequ
 		return
 	}
 	if duplicate {
-		writeJSON(w, 202, map[string]any{"operation_id": resource, "session_id": id, "status": "accepted", "events_url": "/v1/sessions/" + id + "/events"})
+		accepted(resource)
 		return
 	}
 	ctx, cancel := context.WithCancel(s.root)
@@ -344,19 +330,22 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request, turn turnRequ
 		writeError(w, requestID(r), 503, "server_stopping", "server is stopping")
 		return
 	}
-	writeJSON(w, 202, map[string]any{"operation_id": resource, "session_id": id, "status": "accepted", "events_url": "/v1/sessions/" + id + "/events"})
+	accepted(resource)
 }
 
 func (s *Server) runTurn(ctx context.Context, id, op, actor, request string, prompt root.Text, ceremony domain.WorkMode) {
 	lock := s.sessionLock(id)
 	lock.Lock()
 	defer lock.Unlock()
-	session, err := s.loadSession(ctx, id)
+	// Read whatever became of the operation: one cancelled before its turn
+	// begins is interrupted, not a session that cannot be read.
+	session, err := s.loadSession(context.WithoutCancel(ctx), id)
 	if err != nil {
 		s.finishWith(id, op, "operation.failed", map[string]string{"code": "storage_error"})
 		return
 	}
 	session.SetServiceMetadata(session.Export().Owner, session.Export().Revision, op)
+	before := len(session.Messages())
 	batch := newEventBatcher(s, id, op, actor, request, &session)
 	if ceremony != "" {
 		// Saved with the ceremony's first step, or not at all: a ceremony
@@ -373,7 +362,34 @@ func (s *Server) runTurn(ctx context.Context, id, op, actor, request string, pro
 		return
 	}
 	s.journalSpentLimit(id, op, err, &session)
+	if len(session.Messages()) == before {
+		s.endUnbegun(id, op, err, &session)
+		return
+	}
 	s.endOperation(id, op, batch.ended, err, &session)
+}
+
+// endUnbegun ends an operation that stopped before its turn began: the
+// execution's budget was spent already, or it was cancelled or failed first.
+// The session still stands where an earlier turn left it, so neither its
+// status nor its answer is the operation's: until 25 December 2026 such a
+// turn ended with turn.completed and the answer of the turn before, or, in an
+// idle session, with no event.
+func (s *Server) endUnbegun(id, op string, err error, session *domain.Session) {
+	kind, payload := "turn.interrupted", map[string]any{"status": domain.StatusInterrupted}
+	status, text := domain.ExecutionInterrupted, ""
+	var stop *domain.BudgetExceededError
+	switch {
+	case errors.As(err, &stop):
+		status, text = domain.ExecutionBudgetExceeded, stop.Error()
+	case !errors.Is(err, context.Canceled):
+		kind, payload = "operation.failed", map[string]any{"code": "operation_failed"}
+		status, text = domain.ExecutionFailed, "operation_failed"
+	}
+	result := s.executionResult(*session, "operation_failed")
+	result.Status, result.Error, result.Answer, result.Pending = string(status), text, "", nil
+	payload["result"] = result
+	s.finishWith(id, op, kind, correlated(payload, session))
 }
 
 // endOperation journals the one event that ends an operation and lets the
@@ -405,8 +421,8 @@ func (s *Server) endOperation(id, op string, ended domain.SessionStatus, err err
 	}
 	kind := map[domain.SessionStatus]string{domain.StatusApproval: "approval.required", domain.StatusComplete: "turn.completed", domain.StatusInterrupted: "turn.interrupted"}[ended]
 	if kind == "" {
-		s.finishOperation(id)
-		return
+		// Stopped in a state that ends no turn: the client is told all the same.
+		kind, ended = "turn.interrupted", domain.StatusInterrupted
 	}
 	payload := map[string]any{"status": ended}
 	if result := s.executionResult(*session, ""); result != nil {
@@ -575,26 +591,27 @@ func (s *Server) handleApproval(w http.ResponseWriter, r *http.Request) {
 		writeError(w, requestID(r), 400, "invalid_id", "invalid session ID")
 		return
 	}
-	lock := s.sessionLock(id)
-	lock.Lock()
-	defer lock.Unlock()
-	session, err := s.loadSession(r.Context(), id)
-	if err != nil {
-		writeError(w, requestID(r), 404, "not_found", "session not found")
-		return
+	load := func() (domain.Session, bool) {
+		session, err := s.loadSession(r.Context(), id)
+		if err != nil {
+			writeError(w, requestID(r), 404, "not_found", "session not found")
+			return domain.Session{}, false
+		}
+		if session.Export().Owner != principal(r).ID && !principal(r).Can("admin") && !principal(r).Can("approver") {
+			writeError(w, requestID(r), 403, "forbidden", "approval is not authorized")
+			return domain.Session{}, false
+		}
+		return session, true
 	}
-	if session.Export().Owner != principal(r).ID && !principal(r).Can("admin") && !principal(r).Can("approver") {
-		writeError(w, requestID(r), 403, "forbidden", "approval is not authorized")
-		return
+	accepted := func(op string) {
+		writeJSON(w, 202, map[string]any{"operation_id": op, "session_id": id, "status": "accepted"})
 	}
 	body, _ := json.Marshal(input)
-	if resource, duplicate, err := s.keys.Lookup(principal(r).ID, key, r.Method, r.URL.Path, body); err != nil {
-		writeError(w, requestID(r), 409, "idempotency_conflict", "key already used for another request")
-		return
-	} else if duplicate {
-		writeJSON(w, 202, map[string]any{"operation_id": resource, "session_id": id, "status": "accepted"})
+	session, unlock, ok := s.lockForOperation(w, r, key, body, load, accepted)
+	if !ok {
 		return
 	}
+	defer unlock()
 	if session.Export().Revision != input.ExpectedRevision {
 		writeError(w, requestID(r), 409, "stale_revision", "session revision changed")
 		return
@@ -602,13 +619,6 @@ func (s *Server) handleApproval(w http.ResponseWriter, r *http.Request) {
 	pending := session.Pending()
 	if len(pending) == 0 || string(pending[0].Call.ID) != r.PathValue("call_id") {
 		writeError(w, requestID(r), 409, "invalid_state", "call is not pending")
-		return
-	}
-	s.mu.Lock()
-	_, active := s.operations[id]
-	s.mu.Unlock()
-	if active {
-		writeError(w, requestID(r), 409, "operation_in_progress", "session already has an operation")
 		return
 	}
 	op, err := newID()
@@ -626,7 +636,7 @@ func (s *Server) handleApproval(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if duplicate {
-		writeJSON(w, 202, map[string]any{"operation_id": resource, "session_id": id, "status": "accepted"})
+		accepted(resource)
 		return
 	}
 	decision := domain.DecisionApprove
@@ -654,14 +664,14 @@ func (s *Server) handleApproval(w http.ResponseWriter, r *http.Request) {
 		writeError(w, requestID(r), 503, "server_stopping", "server is stopping")
 		return
 	}
-	writeJSON(w, 202, map[string]any{"operation_id": resource, "session_id": id, "status": "accepted"})
+	accepted(resource)
 }
 
 func (s *Server) runApproval(ctx context.Context, id, op, actor, request string, call root.ToolCallID, decision domain.ToolDecision) {
 	lock := s.sessionLock(id)
 	lock.Lock()
 	defer lock.Unlock()
-	session, err := s.loadSession(ctx, id)
+	session, err := s.loadSession(context.WithoutCancel(ctx), id)
 	if err != nil {
 		s.finishWith(id, op, "operation.failed", map[string]string{"code": "storage_error"})
 		return
@@ -675,6 +685,14 @@ func (s *Server) runApproval(ctx context.Context, id, op, actor, request string,
 	session.SetServiceMetadata(session.Export().Owner, session.Export().Revision, op)
 	batch := newEventBatcher(s, id, op, actor, request, &session)
 	err = errors.Join(s.deps.Resolve.Execute(ctx, &session, call, decision, batch.Emit), batch.Flush())
+	if capped, ok := application.IsContextCap(err); ok {
+		// The answer to the call passed the cap, as a prompt's may. Until 25
+		// December 2026 this was operation.failed, with the successor open,
+		// idle and unnamed.
+		s.continueCapped(capped, op, actor, request)
+		s.finishOperation(id)
+		return
+	}
 	s.journalSpentLimit(id, op, err, &session)
 	s.endOperation(id, op, batch.ended, err, &session)
 }
@@ -716,17 +734,49 @@ func (s *Server) handleCancel(w http.ResponseWriter, r *http.Request) {
 			writeError(w, requestID(r), 409, "invalid_state", "session has no active turn")
 			return
 		}
+		// A turn that was interrupted has its end already. Without a call
+		// left waiting there is nothing to cancel, and a client that cancels
+		// twice is answered as before, without a second end in the journal
+		// (until 25 December 2026 it got one).
+		if session.Status() == domain.StatusInterrupted && len(session.Pending()) == 0 {
+			writeJSON(w, 202, map[string]any{"session_id": id, "status": domain.StatusInterrupted})
+			return
+		}
+		over, err := s.turnOver(id, session.Export().OperationID)
+		if err != nil {
+			writeError(w, requestID(r), 500, "storage_error", "unable to read events")
+			return
+		}
 		if err := session.CancelPending(); err != nil || s.sessions.Save(r.Context(), session) != nil {
 			writeError(w, requestID(r), 500, "storage_error", "unable to cancel turn")
+			return
+		}
+		if over {
+			writeJSON(w, 202, map[string]any{"session_id": id, "status": domain.StatusInterrupted})
 			return
 		}
 		payload := correlated(map[string]any{"status": "interrupted"}, &session)
 		if result := s.executionResult(session, ""); result != nil {
 			payload["result"] = result
 		}
-		_, _ = s.events.Append(id, session.Export().OperationID, "turn.interrupted", payload)
+		s.journal(id, session.Export().OperationID, "turn.interrupted", payload)
 	}
 	writeJSON(w, 202, map[string]any{"session_id": id, "status": "cancelling"})
+}
+
+// turnOver reports an operation whose turn ended, not one that waits for a
+// decision.
+func (s *Server) turnOver(id, op string) (bool, error) {
+	history, _, err := s.events.Read(id, 0)
+	if err != nil {
+		return false, err
+	}
+	for _, event := range history {
+		if event.OperationID == op && event.Type != "approval.required" && operationEnds[event.Type] {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // given reports a JSON field that was sent and is not null.

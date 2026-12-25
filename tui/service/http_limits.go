@@ -91,6 +91,9 @@ func (s *Server) handleGrantSessionBudget(w http.ResponseWriter, r *http.Request
 		writeError(w, requestID(r), 500, "internal_error", "unable to grant budget")
 		return
 	}
+	// A replay waits for the grant it repeats, so it reads how that ended.
+	s.grants.Lock()
+	defer s.grants.Unlock()
 	// The key is claimed before the ledger moves: a crash in between loses
 	// the grant, which a new key repeats, and never grants it twice.
 	op, duplicate, err := s.keys.Claim(principal(r).ID, key, r.Method, r.URL.Path, body, op)
@@ -104,6 +107,18 @@ func (s *Server) handleGrantSessionBudget(w http.ResponseWriter, r *http.Request
 	}
 	var ledger domain.UsageLedger
 	if duplicate {
+		// Only a grant the journal has was made. Until 25 December 2026 the
+		// retry of one whose audit or ledger write failed answered 200 with
+		// nothing granted.
+		granted, readErr := s.budgetGranted(string(id), op)
+		if readErr != nil {
+			writeError(w, requestID(r), 500, "storage_error", "unable to read events")
+			return
+		}
+		if !granted {
+			writeError(w, requestID(r), 409, "grant_incomplete", "this key's grant did not complete; read the session's limits and, if they did not change, grant again with a new key")
+			return
+		}
 		ledger, err = s.base.LoadUsage(r.Context(), id)
 	} else {
 		if err := s.audit.Append(auditRecord{Principal: principal(r).ID, RequestID: requestID(r), Action: "budget.grant", Status: "accepted", SessionID: string(id), OperationID: op, USD: input.USD}); err != nil {
@@ -118,9 +133,23 @@ func (s *Server) handleGrantSessionBudget(w http.ResponseWriter, r *http.Request
 	}
 	limits := s.sessionLimits(id, ledger)
 	if !duplicate {
-		_, _ = s.events.Append(string(id), op, "budget.granted", correlated(map[string]any{"usd": input.USD, "limit_usd": limits["limit_usd"], "spent_usd": ledger.Cost}, &session))
+		s.journal(string(id), op, "budget.granted", correlated(map[string]any{"usd": input.USD, "limit_usd": limits["limit_usd"], "spent_usd": ledger.Cost}, &session))
 	}
 	writeJSON(w, 200, limits)
+}
+
+// budgetGranted reports a grant the session's journal has.
+func (s *Server) budgetGranted(id, op string) (bool, error) {
+	history, _, err := s.events.Read(id, 0)
+	if err != nil {
+		return false, err
+	}
+	for _, event := range history {
+		if event.OperationID == op && event.Type == "budget.granted" {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // journalSpentLimit says that max_session_usd refused the operation's next
