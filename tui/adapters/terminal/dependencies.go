@@ -88,6 +88,9 @@ type Dependencies struct {
 	Memories      int
 	MemoriesKnown bool
 	EngineFacts   map[string][]EngineFact
+	// PluginFailures says why each MCP server whose last connection failed
+	// could not be reached, by plugin id; nil knows of none.
+	PluginFailures func() map[string]string
 	// Jev is how the launch connected TypeSafe Jev; the zero value is off.
 	Jev JevInfo
 	// LocalEndpoints are the servers of the local models, by model ID;

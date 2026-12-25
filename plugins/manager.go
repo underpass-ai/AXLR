@@ -23,6 +23,8 @@ type Manager struct {
 	connected     map[domain.PluginID]bool
 	client        *mcpclient.Client
 	closed        bool
+	// failures are the servers whose last connection failed, and why.
+	failures map[domain.PluginID]string
 	// share, when set, returns the unix socket where a process shared with
 	// other consoles serves a registration; an error launches the command.
 	share func(context.Context, Registration) (string, error)
@@ -68,7 +70,7 @@ func (m *Manager) SetShare(share func(context.Context, Registration) (string, er
 
 func NewManager(registrations []Registration) (*Manager, error) {
 	lifetime, cancel := context.WithCancel(context.Background())
-	m := &Manager{slot: make(chan struct{}, 1), lifetime: lifetime, cancel: cancel, registrations: make(map[domain.PluginID]Registration), connected: make(map[domain.PluginID]bool), client: mcpclient.New()}
+	m := &Manager{slot: make(chan struct{}, 1), lifetime: lifetime, cancel: cancel, registrations: make(map[domain.PluginID]Registration), connected: make(map[domain.PluginID]bool), failures: make(map[domain.PluginID]string), client: mcpclient.New()}
 	m.slot <- struct{}{}
 	for _, registration := range registrations {
 		validated, err := validate(registration)
@@ -131,6 +133,9 @@ func (m *Manager) Unregister(ctx context.Context, id domain.PluginID) error {
 	}
 	delete(m.registrations, id)
 	delete(m.connected, id)
+	m.mu.Lock()
+	delete(m.failures, id)
+	m.mu.Unlock()
 	for i, known := range m.order {
 		if known == id {
 			m.order = append(m.order[:i:i], m.order[i+1:]...)
@@ -210,7 +215,27 @@ func (m *Manager) connect(ctx context.Context, id domain.PluginID) error {
 	return nil
 }
 
+// Failures says why each server whose last connection failed could not be
+// reached. A server never tried, or connected since, is not in it.
+func (m *Manager) Failures() map[domain.PluginID]string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	failures := make(map[domain.PluginID]string, len(m.failures))
+	for id, reason := range m.failures {
+		failures[id] = reason
+	}
+	return failures
+}
+
 func (m *Manager) observe(id domain.PluginID, event ConnectionEvent, shared bool, err error) {
+	m.mu.Lock()
+	switch event {
+	case ConnectFailed:
+		m.failures[id] = err.Error()
+	case Connected:
+		delete(m.failures, id)
+	}
+	m.mu.Unlock()
 	if m.observer != nil {
 		m.observer.PluginConnection(id, event, shared, err)
 	}

@@ -804,7 +804,7 @@ func (m AppModel) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.Info.Viewport.GotoTop()
 		}
 		if v.EngineUpdates != nil && m.overlay == "updates" {
-			m.Info.SetContent(engineUpdateContent(*v.EngineUpdates, v.Err, m.Theme))
+			m.Info.SetContent(m.failingEngines() + engineUpdateContent(*v.EngineUpdates, v.Err, m.Theme))
 			m.Info.Viewport.GotoTop()
 		}
 		if v.Models != nil {
@@ -1420,7 +1420,7 @@ func (m AppModel) View() tea.View {
 			menu = menu[max(0, len(menu)-len(lines)):]
 			body = strings.Join(append(lines[:len(lines)-len(menu)], menu...), "\n")
 		}
-		content = lipgloss.JoinVertical(lipgloss.Left, m.Header.View(m.Layout.Width, m.Theme), body, composer, footer)
+		content = lipgloss.JoinVertical(lipgloss.Left, m.headerNow().View(m.Layout.Width, m.Theme), body, composer, footer)
 	}
 	if !m.Layout.TooSmall && m.Layout.Width > 0 {
 		content = m.overlayView(content)

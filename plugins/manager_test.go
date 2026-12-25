@@ -396,6 +396,9 @@ func TestPluginHelper(t *testing.T) {
 	if note := os.Getenv("AXLR_STDERR_NOTE"); note != "" {
 		_, _ = os.Stderr.WriteString(note + "\n")
 	}
+	if os.Getenv("AXLR_DIE_AT_START") == "1" {
+		os.Exit(3)
+	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "axlr-plugin-test", Version: "1"}, nil)
 	mcp.AddTool(server, &mcp.Tool{Name: "echo"}, func(_ context.Context, _ *mcp.CallToolRequest, args struct {
 		Text string `json:"text"`

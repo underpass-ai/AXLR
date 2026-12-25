@@ -447,7 +447,7 @@ The levers on price and speed are `provider.sort: "throughput"`, `provider.max_p
 
 #### exec_sandbox
 
-Object; absent means off, but the setup assistant writes `mode: auto` on Linux (since 12 November 2026), with the build and package caches of your home that exist (`~/.cache` or `$XDG_CACHE_HOME`, `~/go/pkg/mod` or `$GOMODCACHE`, `~/.cargo/registry`, `~/.npm`) in `writable`; a section already set is kept. Confines every `local_exec`, and every check, forge and git command the console runs through the same runtime, under bubblewrap on Linux. Source: [user_settings_sandbox.go](../tui/adapters/storage/user_settings_sandbox.go), [run_sandbox.go](../tui/cmd/axlr-tui/run_sandbox.go).
+Object; absent means off, but the setup assistant writes `mode: auto` on Linux (since 12 November 2026), with the build and package caches of your home that exist (`~/.cache`, created when it is missing, or `$XDG_CACHE_HOME`, `~/go/pkg/mod` or `$GOMODCACHE`, `~/.cargo/registry`, `~/.npm`) in `writable`; a section already set is kept. Confines every `local_exec`, and every check, forge and git command the console runs through the same runtime, under bubblewrap on Linux. Source: [user_settings_sandbox.go](../tui/adapters/storage/user_settings_sandbox.go), [run_sandbox.go](../tui/cmd/axlr-tui/run_sandbox.go).
 
 | Key | Type | Default | Meaning |
 |:--|:--|:--|:--|
