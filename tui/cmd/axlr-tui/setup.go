@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -102,7 +104,9 @@ type setupWizard struct {
 	catalog func(ctx context.Context, key string) ([]domain.AvailableModel, error)
 	probe   func(ctx context.Context, base string) []localCandidate
 	engines func(kmpApproval string) application.EngineUpdatePort
-	bases   []string
+	// check starts the connected engines and says why any fails.
+	check func(ctx context.Context) (map[string]string, error)
+	bases []string
 	// noEngines records that this platform has no engine packages.
 	noEngines bool
 	// goos is the platform the exec sandbox default is decided for.
@@ -136,6 +140,7 @@ func newSetupWizard(getenv func(string) string, paths setupPaths, settings *stor
 			},
 		}
 	}
+	w.check = func(ctx context.Context) (map[string]string, error) { return checkEngines(ctx, paths.mcp, getenv) }
 	for _, port := range localPorts {
 		w.bases = append(w.bases, fmt.Sprintf("http://127.0.0.1:%d/v1", port))
 	}
@@ -176,6 +181,9 @@ func (w *setupWizard) run(ctx context.Context) error {
 		// The summary says what the file holds: a section someone turned
 		// off stays off for an OpenRouter key.
 		jev = s.Jev.Enabled()
+		if s.Sandbox == nil && w.goos == "linux" {
+			ensureUserCache(w.getenv)
+		}
 		storage.CompleteExecSandbox(s, w.goos, sandboxCaches(w.getenv))
 		sandbox = s.Sandbox
 		if w.noEngines && s.Engines != nil {
@@ -207,6 +215,16 @@ func (w *setupWizard) run(ctx context.Context) error {
 func (w *setupWizard) chooseModel(ctx context.Context) error {
 	fmt.Fprintf(w.out, "\n%s\n", w.t("model.title"))
 	if key := strings.TrimSpace(w.getenv("OPENROUTER_API_KEY")); key != "" {
+		settings, err := w.settings.Load(ctx)
+		if err != nil {
+			return err
+		}
+		if settings.Model != "" {
+			// The person chose it. On 25 December 2026 running the assistant
+			// again put the light model in its place.
+			fmt.Fprintln(w.out, w.t("model.kept", settings.Model))
+			return nil
+		}
 		// The key decides the provider; a light model is the default.
 		model := lightModels[0]
 		if models, err := w.catalog(ctx, key); err == nil {
@@ -485,7 +503,11 @@ func (w *setupWizard) installEngines(ctx context.Context) error {
 		connected[target.Engine] = true
 	}
 	if connected["kmp"] && connected["made"] {
-		fmt.Fprintln(w.out, w.t("engines.connected"))
+		if ok, err := w.enginesStart(ctx); err != nil {
+			return err
+		} else if ok {
+			fmt.Fprintln(w.out, w.t("engines.connected"))
+		}
 		return nil
 	}
 	fmt.Fprintln(w.out, w.t("engines.working"))
@@ -511,7 +533,24 @@ func (w *setupWizard) installEngines(ctx context.Context) error {
 	if err != nil {
 		fmt.Fprintln(w.out, w.t("engines.failed", "", err))
 	}
-	return nil
+	_, err = w.enginesStart(ctx)
+	return err
+}
+
+// enginesStart says which connected engines do not start, and why.
+func (w *setupWizard) enginesStart(ctx context.Context) (bool, error) {
+	failures, err := w.check(ctx)
+	if ctx.Err() != nil {
+		return false, errSetupInterrupted
+	}
+	if err != nil {
+		fmt.Fprintln(w.out, w.t("engines.configUnreadable", w.paths.mcp, err))
+		return false, nil
+	}
+	for _, engine := range slices.Sorted(maps.Keys(failures)) {
+		fmt.Fprintln(w.out, w.t("engines.broken", strings.ToUpper(engine), failures[engine], w.paths.mcp))
+	}
+	return len(failures) == 0, nil
 }
 
 // choose prints numbered options and returns the 1-based answer.
@@ -708,6 +747,27 @@ func perMillion(rate domain.ModelRate) string {
 	return strings.TrimPrefix(strings.TrimSuffix(rate.Display(), " / 1M tokens"), "$")
 }
 
+// userCache is the person's cache directory, "" without a home.
+func userCache(getenv func(string) string) string {
+	if cache := getenv("XDG_CACHE_HOME"); cache != "" {
+		return cache
+	}
+	if home := getenv("HOME"); home != "" {
+		return filepath.Join(home, ".cache")
+	}
+	return ""
+}
+
+// ensureUserCache creates the cache directory of a home that has none yet,
+// so the sandbox lets commands write it. On 25 December 2026 the baseline of
+// a plan's checks failed in a new home: Go could not create its build cache.
+// One that cannot be created is left out, as before.
+func ensureUserCache(getenv func(string) string) {
+	if cache := userCache(getenv); filepath.IsAbs(cache) {
+		_ = os.MkdirAll(cache, 0o700)
+	}
+}
+
 // sandboxCaches are the build and package caches of the person's home that
 // exist, which confined commands may write: the exec sandbox's home is
 // read-only, and a check that cannot write its cache fails.
@@ -716,11 +776,7 @@ func sandboxCaches(getenv func(string) string) []string {
 	if home == "" {
 		return nil
 	}
-	cache := getenv("XDG_CACHE_HOME")
-	if cache == "" {
-		cache = filepath.Join(home, ".cache")
-	}
-	candidates := []string{cache, filepath.Join(home, "go", "pkg", "mod"), filepath.Join(home, ".cargo", "registry"), filepath.Join(home, ".npm")}
+	candidates := []string{userCache(getenv), filepath.Join(home, "go", "pkg", "mod"), filepath.Join(home, ".cargo", "registry"), filepath.Join(home, ".npm")}
 	if modcache := getenv("GOMODCACHE"); modcache != "" {
 		candidates[1] = modcache
 	}

@@ -8,6 +8,7 @@ var setupText = map[string]map[string]string{
 	"en": {
 		"title":                    "AXLR · setup",
 		"intro":                    "The model, and optionally Jev, through your OpenRouter key or a TypeSafe key; the language comes from your environment, and KMP (memory) and MADE (ceremonies) are installed and configured without questions.\nPress Enter to take the option marked with *. Run axlr-tui setup to repeat it at any time.",
+		"model.kept":               "Default model kept: %s (change it with /model).",
 		"model.auto":               "OPENROUTER_API_KEY is set: default model %s (change it with /model).",
 		"jev.title":                "2 · Jev, optional",
 		"jev.openrouterQuestion":   "Turn on Jev (%s)? It judges answers and settles memory by sending the session's requests, answers and tool results to TypeSafe through OpenRouter, billed to your OpenRouter key.",
@@ -56,6 +57,7 @@ var setupText = map[string]map[string]string{
 		"engines.intro":            "KMP is AXLR's durable memory; MADE runs its ceremonies (/plan, /debug, /delivery, /incident, /repair).\nAXLR downloads the official releases, verifies their checksums, creates their local stores and connects them.",
 		"engines.configUnreadable": "Cannot read %s (%v); fix it and run axlr-tui setup again.",
 		"engines.connected":        "KMP and MADE are already connected. /update in the console updates them.",
+		"engines.broken":           "%s · connected but does not start: %s. Fix its entry in %s and run axlr-tui setup again.",
 		"engines.question":         "Install and configure KMP and MADE now?",
 		"engines.kmpAuto":          "Let the model record memories without asking each time? (recommended; change it in /mcp)",
 		"engines.later":            "Skipped. /update in the console installs them later.",
@@ -71,6 +73,7 @@ var setupText = map[string]map[string]string{
 	"es": {
 		"title":                    "AXLR · configuración",
 		"intro":                    "El modelo y, si quieres, Jev, con tu clave de OpenRouter o una de TypeSafe; el idioma sale de tu entorno, y KMP (memoria) y MADE (ceremonias) se instalan y configuran sin preguntas.\nPulsa Enter para la opción marcada con *. Repítelo cuando quieras con axlr-tui setup.",
+		"model.kept":               "Se conserva el modelo por defecto: %s (cámbialo con /model).",
 		"model.auto":               "OPENROUTER_API_KEY está definida: modelo por defecto %s (cámbialo con /model).",
 		"jev.title":                "2 · Jev, opcional",
 		"jev.openrouterQuestion":   "¿Activar Jev (%s)? Juzga respuestas y asienta memoria enviando las peticiones, respuestas y resultados de herramientas de la sesión a TypeSafe a través de OpenRouter, con cargo a tu clave de OpenRouter.",
@@ -118,6 +121,7 @@ var setupText = map[string]map[string]string{
 		"engines.intro":            "KMP es la memoria duradera de AXLR; MADE ejecuta sus ceremonias (/plan, /debug, /delivery, /incident, /repair).\nAXLR descarga las versiones oficiales, verifica sus checksums, crea sus almacenes locales y los conecta.",
 		"engines.configUnreadable": "No se puede leer %s (%v); corrígelo y vuelve a ejecutar axlr-tui setup.",
 		"engines.connected":        "KMP y MADE ya están conectados. /update en la consola los actualiza.",
+		"engines.broken":           "%s · conectado, pero no arranca: %s. Corrige su entrada en %s y vuelve a ejecutar axlr-tui setup.",
 		"engines.question":         "¿Instalar y configurar KMP y MADE ahora?",
 		"engines.kmpAuto":          "¿Dejar que el modelo guarde memorias sin preguntar cada vez? (recomendado; se cambia en /mcp)",
 		"engines.later":            "Saltado. /update en la consola los instala más tarde.",

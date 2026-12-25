@@ -36,6 +36,9 @@ type Header struct {
 	// trusted host is no work identity): no instance opens, so the header
 	// does not promise one (issue #289).
 	MADEUnprepared bool
+	// Failing are the plugins whose last connection failed, and why. On 25
+	// December 2026 a MADE that could not start kept its green mark.
+	Failing map[string]string
 }
 
 // memory is the header's memory segment: the about, the count and the
@@ -112,6 +115,13 @@ func (h Header) View(width int, theme Theme) string {
 		// No turn has listed the session's tools yet.
 		plugins = h.Engines
 	}
+	for _, engine := range h.Engines {
+		// An engine that failed gave the turn no tools: it is named still.
+		if h.Failing[engine] != "" && !slices.Contains(plugins, engine) {
+			plugins = append(slices.Clone(plugins), engine)
+			slices.Sort(plugins)
+		}
+	}
 	// From the most to the least detail: "model:" and "workspace:" with the
 	// whole path, then its last two segments, then its last one; the same
 	// without the labels; then cut plugin names.
@@ -145,7 +155,7 @@ func (h Header) View(width int, theme Theme) string {
 			segment = memory
 		}
 		left = brand + theme.Muted("  "+workspace+l.path+branch+segment)
-		right = headerPlugins(plugins, l.limit, theme)
+		right = headerPlugins(plugins, h.Failing, l.limit, theme)
 		if ansi.StringWidth(left)+ansi.StringWidth(right)+2 <= width {
 			break
 		}
@@ -164,17 +174,21 @@ func (h Header) View(width int, theme Theme) string {
 }
 
 // headerPlugins is the right side: up to headerPluginLimit plugins and how
-// many more, each name cut to limit cells when limit is not zero.
-func headerPlugins(plugins []string, limit int, theme Theme) string {
+// many more, each name cut to limit cells when limit is not zero. One in
+// failing has the attention mark instead of the connected one.
+func headerPlugins(plugins []string, failing map[string]string, limit int, theme Theme) string {
 	right := ""
 	for i, id := range plugins {
 		if i == headerPluginLimit {
 			right += theme.Muted(fmt.Sprintf("+%d  ", len(plugins)-i))
 			break
 		}
-		mark := theme.Icon("connected")
+		mark, tone := theme.Icon("connected"), theme.palette().Good
+		if failing[id] != "" {
+			mark, tone = theme.Icon("attention"), theme.palette().Warning
+		}
 		if !theme.Monochrome {
-			mark = lipgloss.NewStyle().Foreground(lipgloss.Color(theme.palette().Good)).Render(mark)
+			mark = lipgloss.NewStyle().Foreground(lipgloss.Color(tone)).Render(mark)
 		}
 		name := id
 		if limit > 0 {
