@@ -30,6 +30,7 @@ type Client struct {
 	host                    string
 	reasoning               bool
 	effort                  string
+	maxOutputTokens         int
 	http                    http.Client
 	streamInactivityTimeout time.Duration
 	streamMaxDuration       time.Duration
@@ -53,6 +54,9 @@ func New(config ClientConfig) (*Client, error) {
 	if config.StreamInactivityTimeout < 0 || config.StreamMaxDuration < 0 {
 		return nil, errors.New(name + " stream timeouts must not be negative")
 	}
+	if config.MaxOutputTokens < 0 {
+		return nil, errors.New(name + " max_output_tokens must not be negative")
+	}
 	inactivity, maximum := config.StreamInactivityTimeout, config.StreamMaxDuration
 	if inactivity == 0 {
 		inactivity = defaultStreamInactivityTimeout
@@ -72,6 +76,7 @@ func New(config ClientConfig) (*Client, error) {
 		host:                    provider.EndpointHost(target),
 		reasoning:               config.Thinking == nil || *config.Thinking,
 		effort:                  strings.TrimSpace(config.Effort),
+		maxOutputTokens:         config.MaxOutputTokens,
 		http:                    client,
 		streamInactivityTimeout: inactivity,
 		streamMaxDuration:       maximum,
@@ -87,6 +92,7 @@ func (c *Client) Complete(ctx context.Context, req domain.CompletionRequest) (do
 	if err != nil {
 		return domain.CompletionResult{}, err
 	}
+	wire.MaxOutputTokens = c.maxOutputTokens
 	body, err := json.Marshal(wire)
 	if err != nil {
 		return domain.CompletionResult{}, errors.New("could not encode " + c.provider + " request")

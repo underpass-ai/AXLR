@@ -11,7 +11,8 @@ type requestDTO struct {
 	// and vLLM read it.
 	ChatTemplateKwargs map[string]any `json:"chat_template_kwargs,omitempty"`
 	// ModelOptions are the model's configured provider, reasoning and
-	// max_tokens, set only for OpenRouter.
+	// max_tokens, set only for OpenRouter; another endpoint gets the
+	// client's max_tokens alone.
 	ModelOptions
 }
 

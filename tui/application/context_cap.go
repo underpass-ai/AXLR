@@ -113,11 +113,20 @@ func messageTokens(counter TokenCounterPort, message root.Message) int {
 	return total
 }
 
+// cappedBytesPerToken is more than a token of text or code holds, so the
+// token cap is reached before the byte ceiling derived from it.
+const cappedBytesPerToken = 8
+
 // cappedBudget keeps a budget's per-result bounds and removes its cuts:
 // with the cap on, the projection drops no turn and writes no checkpoint.
-func cappedBudget(budget domain.ContextBudget) domain.ContextBudget {
+// cap is the session's cap when its model is local, zero otherwise: a cap
+// that holds more than the default ceiling raises it, or a large window's
+// history would be cut by bytes long before its tokens reached the cap
+// (issue #323: 1 MiB is about 300K tokens of a 1M window).
+func cappedBudget(budget domain.ContextBudget, cap int) domain.ContextBudget {
 	ceiling := domain.DefaultContextBudget()
-	uncut, err := domain.NewContextBudget(ceiling.MaximumBytes(), ceiling.LowWaterBytes(), budget.ToolResultBytes(), budget.CheckpointBytes())
+	maximum := max(ceiling.MaximumBytes(), cap*cappedBytesPerToken)
+	uncut, err := domain.NewContextBudget(maximum, maximum/4*3, budget.ToolResultBytes(), budget.CheckpointBytes())
 	if err != nil {
 		return budget
 	}

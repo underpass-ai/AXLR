@@ -22,6 +22,7 @@ type Client struct {
 	endpoint                string
 	provider                string
 	thinking                *bool
+	maxTokens               int
 	models                  map[string]ModelOptions
 	http                    http.Client
 	streamInactivityTimeout time.Duration
@@ -53,6 +54,9 @@ func New(config ClientConfig) (*Client, error) {
 	if config.StreamInactivityTimeout < 0 {
 		return nil, errors.New("OpenRouter stream inactivity timeout must not be negative")
 	}
+	if config.MaxTokens < 0 {
+		return nil, errors.New(provider + " max_tokens must not be negative")
+	}
 	if config.StreamMaxDuration < 0 {
 		return nil, errors.New("OpenRouter stream maximum duration must not be negative")
 	}
@@ -73,7 +77,7 @@ func New(config ClientConfig) (*Client, error) {
 		client = *config.HTTPClient
 	}
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Client{apiKey: strings.TrimSpace(config.APIKey), endpoint: target, provider: provider, thinking: config.Thinking, models: models, http: client, streamInactivityTimeout: streamInactivityTimeout, streamMaxDuration: streamMaxDuration, afterFunc: realAfterFunc}, nil
+	return &Client{apiKey: strings.TrimSpace(config.APIKey), endpoint: target, provider: provider, thinking: config.Thinking, maxTokens: config.MaxTokens, models: models, http: client, streamInactivityTimeout: streamInactivityTimeout, streamMaxDuration: streamMaxDuration, afterFunc: realAfterFunc}, nil
 }
 
 func (c *Client) Complete(ctx context.Context, req domain.CompletionRequest) (domain.CompletionResult, error) {
@@ -151,6 +155,8 @@ func (c *Client) body(wire requestDTO) any {
 	openRouter := c.endpoint == endpoint
 	if openRouter {
 		wire.ModelOptions = c.models[wire.Model]
+	} else {
+		wire.MaxTokens = c.maxTokens
 	}
 	return promptCacheBody(wire, openRouter)
 }

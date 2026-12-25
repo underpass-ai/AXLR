@@ -31,13 +31,17 @@ func NewLocalModels(settings storage.UserSettings, getenv func(string) string) L
 	setup := LocalModels{
 		Models:  settings.LocalModels,
 		Keys:    map[root.ModelID]string{},
-		Windows: localmodels.Windows{Local: map[root.ModelID]domain.ContextWindow{}, Cap: domain.ContextWindow(settings.ContextTokens), Prompt: settings.PromptTokens, Served: &localmodels.ServedWindows{}},
+		Windows: localmodels.Windows{Local: map[root.ModelID]domain.ContextWindow{}, Cap: domain.ContextWindow(settings.ContextTokens), Prompt: settings.PromptTokens, Served: &localmodels.ServedWindows{}, Reserves: map[root.ModelID]domain.OutputReserve{}},
 		KeyEnvs: map[string]bool{"OPENROUTER_API_KEY": true},
 	}
 	for _, local := range settings.LocalModels {
 		id := root.ModelID(local.ID)
 		window := domain.ContextWindow(local.ContextTokens)
 		setup.Windows.Local[id] = window
+		// The settings refused an entry whose reserve is invalid.
+		if reserve, err := local.OutputReserve(); err == nil {
+			setup.Windows.Reserves[id] = reserve
+		}
 		name := local.Name
 		if name == "" {
 			name = local.ID
@@ -96,6 +100,7 @@ func connect(local storage.LocalModel, key string, httpClient *http.Client) (loc
 			StreamInactivityTimeout: local.StreamIdle(),
 			StreamMaxDuration:       local.StreamMax(),
 			Thinking:                local.Thinking,
+			MaxTokens:               local.MaxOutputTokens,
 		})
 	case storage.APIResponses:
 		return openai.New(openai.ClientConfig{
@@ -106,6 +111,7 @@ func connect(local storage.LocalModel, key string, httpClient *http.Client) (loc
 			StreamMaxDuration:       local.StreamMax(),
 			Thinking:                local.Thinking,
 			Effort:                  local.Effort,
+			MaxOutputTokens:         local.MaxOutputTokens,
 		})
 	}
 	return openrouter.New(openrouter.ClientConfig{
@@ -115,6 +121,7 @@ func connect(local storage.LocalModel, key string, httpClient *http.Client) (loc
 		StreamInactivityTimeout: local.StreamIdle(),
 		StreamMaxDuration:       local.StreamMax(),
 		Thinking:                local.Thinking,
+		MaxTokens:               local.MaxOutputTokens,
 	})
 }
 

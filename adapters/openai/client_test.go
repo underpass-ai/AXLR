@@ -206,6 +206,22 @@ func TestRequestNamesTheReasoningEffort(t *testing.T) {
 	}
 }
 
+func TestRequestSendsTheReplyLimit(t *testing.T) {
+	for limit, want := range map[int]any{0: nil, 16384: 16384.0} {
+		var sent []byte
+		c, _ := testClient(t, ClientConfig{MaxOutputTokens: limit}, 200, &trackedStreamBody{Reader: strings.NewReader(sse(toolStream...))}, func(_ *http.Request, raw []byte) { sent = raw })
+		if _, err := c.Stream(context.Background(), simpleRequest(), func(domain.Text) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if got := decode(t, sent)["max_output_tokens"]; got != want {
+			t.Errorf("limit %d: sent %v", limit, got)
+		}
+	}
+	if _, err := New(ClientConfig{APIKey: "k", MaxOutputTokens: -1}); err == nil {
+		t.Fatal("a negative max_output_tokens was accepted")
+	}
+}
+
 func TestStreamTextReasoningAndParallelFunctionCalls(t *testing.T) {
 	body := &trackedStreamBody{Reader: strings.NewReader(sse(toolStream...))}
 	c, calls := testClient(t, ClientConfig{}, 200, body, nil)

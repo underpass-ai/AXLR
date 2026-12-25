@@ -206,6 +206,10 @@ func (r *servedWindowRecorder) ContextBudget(root.ModelID) domain.ContextBudget 
 	return domain.ContextBudgetForWindow(0)
 }
 
+func (r *servedWindowRecorder) ServedContextCap(_ root.ModelID, tokens int) int {
+	return tokens / 4 * 3
+}
+
 func (r *servedWindowRecorder) ObserveServedWindow(model root.ModelID, tokens int) {
 	if r.observed == nil {
 		r.observed = map[root.ModelID]int{}
@@ -218,7 +222,8 @@ func (r *servedWindowRecorder) ObserveServedWindow(model root.ModelID, tokens in
 func TestLocalOverflowReadsLlamaAndOpenAIWordings(t *testing.T) {
 	for message, want := range map[string][2]int{
 		"request (91591 tokens) exceeds the available context size (90112 tokens), try increasing it":                                                                                                       {91591, 90112},
-		"This model's maximum context length is 32768 tokens. However, you requested 34001 tokens (33001 in the messages, 1000 in the completion). Please reduce the length of the messages or completion.": {34001, 32768},
+		"This model's maximum context length is 32768 tokens. However, you requested 34001 tokens (33001 in the messages, 1000 in the completion). Please reduce the length of the messages or completion.": {33001, 32768},
+		"'max_tokens' or 'max_completion_tokens' is too large: 16384. This model's maximum context length is 32768 tokens and your request has 20000 input tokens (16384 > 32768 - 20000).":                 {20000, 32768},
 		"This model's maximum context length is 128000 tokens. However, your messages resulted in 130500 tokens.":                                                                                           {130500, 128000},
 		"maximum context length is 8192 tokens. However, your request has 9000 input tokens.":                                                                                                               {9000, 8192},
 	} {

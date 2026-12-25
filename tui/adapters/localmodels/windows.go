@@ -25,6 +25,9 @@ type Windows struct {
 	// a longer request; it lowers that model's window from then on. Nil
 	// learns nothing.
 	Served *ServedWindows
+	// Reserves holds what each local model's window keeps for the reply; a
+	// model without one keeps a quarter of it.
+	Reserves map[root.ModelID]domain.OutputReserve
 }
 
 func (w Windows) ContextWindow(id root.ModelID) domain.ContextWindow {
@@ -87,11 +90,18 @@ func (w Windows) PromptCeiling(id root.ModelID) int {
 }
 
 // ContextCap is the cap, in tokens, of a request's whole context for a
-// model (decision D10): three quarters of a local model's window, leaving
-// the rest for the reply; a remote model's prompt ceiling.
+// model (decision D10): a local model's window without its output reserve,
+// three quarters of it when no reply limit is known; a remote model's
+// prompt ceiling.
 func (w Windows) ContextCap(id root.ModelID) int {
 	if _, local := w.Local[id]; local {
-		return int(w.ContextWindow(id)) / 4 * 3
+		return w.Reserves[id].PromptCap(w.ContextWindow(id))
 	}
 	return w.PromptCeiling(id)
+}
+
+// ServedContextCap is the cap a local model's request would have in a
+// window its server reported (application.ServedWindowPort).
+func (w Windows) ServedContextCap(id root.ModelID, tokens int) int {
+	return w.Reserves[id].PromptCap(domain.ContextWindow(tokens))
 }
