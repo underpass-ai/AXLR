@@ -70,10 +70,7 @@ func TestSessionBundleCarriesTheLimits(t *testing.T) {
 
 // The store keeps the limits, the local model and the handoff too.
 func TestSessionStoreKeepsLimitsLocalModelAndHandoff(t *testing.T) {
-	store, err := New(filepath.Join(t.TempDir(), "sessions"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, _ := openStore(t)
 	s := limitedSession(t)
 	if err := s.SetInstance(domain.SessionInstance{Predecessor: "fedcba9876543210fedcba9876543210", Handoff: "[AXLR] sigue", Continuations: 2}); err != nil {
 		t.Fatal(err)
