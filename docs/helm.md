@@ -22,6 +22,8 @@ Create the Kubernetes Secrets before installation:
 | `model.apiKey.existingSecret` | `api-key` for OpenRouter |
 | `kmp.tls.existingSecret`, `made.tls.existingSecret` | Each has `ca.crt`, `tls.crt`, `tls.key` for remote gRPC mTLS |
 
+Forged and catalog tools need both volumes: their registry is in the state PVC (`/state/forged-tools`) and their files in the workspace PVC (`.axlr/tools`), so restore the two together. Reading the official catalog needs egress to `registry.underpassai.com` on 443, which `networkPolicy.egressTo` must open when the policy is on. The published image has no Python, so most catalog tools need an image built on it. `allowUnconfinedForging: true` lets the model forge tools here, where no sandbox can confine them; it is `false` by default.
+
 More MCP servers go in `mcpServers`, each with `name`, `url` and, when it needs one, the Secret of its bearer token (`bearerToken.existingSecret`, key `token` unless `bearerToken.key` names another). With `networkPolicy.enabled`, `egressTo` on a server opens the way to it. See [the service API](api.md) for what they may do.
 
 Set `kmp.endpoint` and `made.endpoint` to `host:port` and their `tls.serverName` to the DNS identity on each engine certificate. The locked adapter binaries and SHA-256 values are in [`distribution/engines.lock.json`](../distribution/engines.lock.json). The chart does not generate a CA, credentials, a KMP/MADE store or a remote authorization policy. A failed engine connection keeps `readyz` failing. Rotate mounted Secrets through the cluster's normal rollout procedure so adapter processes reconnect; do not replay uncertain calls after rotation.

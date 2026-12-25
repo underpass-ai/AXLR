@@ -88,6 +88,7 @@ func newParityClients(t *testing.T) *parityClients {
 	s.deps.Catalog, s.deps.Tools = catalog, execution
 	s.deps.Start.Continue.MaxSessionUSD = 5
 	s.deps.Servers = fixedServers{}
+	s.deps.ForgedTools = serveSignedCatalog(t).tools(t, s.Config.StateDir)
 	s.deps.Start.Continue.Ceremonies = &application.CeremonyDriver{Engine: &stateEngine{}, Checks: &exitChecks{}}
 	server, err := s.grpcServer()
 	if err != nil {
@@ -286,6 +287,10 @@ func TestEveryServiceVerbWorksAcrossHTTPGRPCAndMCP(t *testing.T) {
 					} else if op.Name == "StreamEvents" {
 						_, _ = c.s.events.Append(id, "op", "text.delta", map[string]string{"text": "hello"})
 					}
+				case "ListCatalogTools":
+					input["query"], input["limit"] = "seat allocation", 1
+				case "InstallCatalogTool":
+					input["tool_id"], input["version"], expected = "axlr/seat_allocation", "1.0.0", 202
 				case "GetToolCall", "DecideToolCall":
 					input["call_id"] = seedParityCall(t, c.s)
 					if op.Name == "DecideToolCall" {

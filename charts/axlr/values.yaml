@@ -34,6 +34,9 @@ limits:
 # security context forbids it: required refuses every local command here.
 sandbox:
   mode: "off"
+# The model may forge tools (programs it writes) only under a required
+# sandbox; true allows it without one. Each run still needs an approver.
+allowUnconfinedForging: false
 # What runs without an approver (docs/api.md, "Automatic approvals"); empty
 # is all manual. The keys are the service configuration's: plugins,
 # local_tools and allow_local_effects.

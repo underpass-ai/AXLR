@@ -34,6 +34,9 @@ type Equipment struct {
 	Tools   application.ToolExecutionPort
 	// Memory is true with KMP connected: axlr_remember and axlr_recall.
 	Memory bool
+	// InstallOnly keeps the model from forging tools; a catalog's signed
+	// tools still install.
+	InstallOnly bool
 	// Routing is what the console knows of an execution's candidate
 	// models (model_routing.go); nil refuses the requests of a session
 	// with a routing.
@@ -87,14 +90,18 @@ func Equip(c *application.ContinueTurnUseCase, e Equipment) (application.Catalog
 		if err != nil {
 			return application.CatalogUseCase{}, err
 		}
-		c.Forge = forged
+		var registered application.ForgedToolsPort = forged
+		if e.InstallOnly {
+			registered = application.InstallOnlyTools{ForgedToolsPort: forged}
+		}
+		c.Forge = registered
 		// The catalogs of pre-forged tools: axlr_catalog, axlr_install_tool
 		// and /tools read their signed indexes, cached under the state.
 		client := &catalog.Client{Dir: filepath.Join(e.State, "catalog"), Entries: e.Settings.EffectiveCatalogs()}
 		c.Catalog = client
 		// The registry's client identity: one key under the state, signed
 		// requests for /tools enroll and /tools publish.
-		tools = application.CatalogUseCase{Catalog: client, Forge: forged, Keys: &registry.KeyStore{Dir: filepath.Join(e.State, "registry")}, Registry: &registry.Client{}, Files: forged}
+		tools = application.CatalogUseCase{Catalog: client, Forge: registered, Keys: &registry.KeyStore{Dir: filepath.Join(e.State, "registry")}, Registry: &registry.Client{}, Files: forged}
 		// axlr_publish_tool takes the steps /tools publish takes, on a card.
 		c.Publisher = tools
 	}

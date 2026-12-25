@@ -195,7 +195,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "axlr-serve:", err)
 		return 1
 	}
-	if _, err := compose.Equip(&continuation, compose.Equipment{Settings: settings, State: cfg.StateDir, Store: sessions.Store(), Usage: sessions.Usage(), Receipts: sessions.Receipts(), Labels: labels, Windows: locals.Windows, Tools: runner, Memory: true, Routing: routing, Note: note}); err != nil {
+	forged, err := compose.Equip(&continuation, compose.Equipment{Settings: settings, State: cfg.StateDir, Store: sessions.Store(), Usage: sessions.Usage(), Receipts: sessions.Receipts(), Labels: labels, Windows: locals.Windows, Tools: runner, Memory: true, InstallOnly: cfg.InstallOnly(settings.ExecSandbox()), Routing: routing, Note: note})
+	if err != nil {
 		sessions.Close()
 		fmt.Fprintln(stderr, "axlr-serve: tools unavailable:", err)
 		return 1
@@ -214,6 +215,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		Lifecycle:    lifecycle,
 		Labels:       labels,
 		Servers:      pluginManager,
+		ForgedTools:  forged,
 		Sandbox:      service.NewSandboxState(settings.ExecSandbox(), unconfined),
 	}
 	server, err := service.NewServer(cfg, deps)

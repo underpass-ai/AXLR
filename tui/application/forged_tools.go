@@ -358,6 +358,9 @@ func forgedArgumentError(ctx context.Context, forge ForgedToolsPort, validation 
 	var err error
 	switch tool.Definition.Name {
 	case HostForgeToolName:
+		if forgingOff(forge) {
+			return ErrForgingOff
+		}
 		_, _, err = parseForge(arguments)
 	case HostRunToolName:
 		_, _, err = HostToolUseCase{Forge: forge, Validation: validation}.prepareRun(ctx, s, arguments)

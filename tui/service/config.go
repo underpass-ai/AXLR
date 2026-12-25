@@ -51,6 +51,9 @@ type Config struct {
 	// Approvals says what runs without an approver; empty leaves every
 	// call but the loop's own reads to one.
 	Approvals ApprovalConfig `json:"approvals,omitzero"`
+	// AllowUnconfinedForging true lets the model forge tools although no
+	// sandbox is required of the service's commands.
+	AllowUnconfinedForging bool `json:"allow_unconfined_forging,omitempty"`
 	// MCPServers are the MCP servers registered besides the engines.
 	MCPServers []MCPServerConfig `json:"mcp_servers,omitempty"`
 	KMP        EngineConfig      `json:"kmp"`
@@ -94,6 +97,13 @@ func (c Config) Settings(file storage.UserSettings) (storage.UserSettings, error
 		file.Sandbox = c.Sandbox
 	}
 	return file, file.Validate()
+}
+
+// InstallOnly reports a service whose model may not forge tools: a forged
+// tool is a program the model writes, so it needs a sandbox its runs cannot
+// skip, or the operator's word that they run without one.
+func (c Config) InstallOnly(sandbox storage.ExecSandboxSettings) bool {
+	return !c.AllowUnconfinedForging && sandbox.Mode != "required"
 }
 
 // engineIDs are the plugins every service needs.
