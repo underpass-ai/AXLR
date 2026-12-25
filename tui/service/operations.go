@@ -44,6 +44,7 @@ func operations() []operation {
 		makeOp("StartCeremony", "start_ceremony", "Start a debug or delivery ceremony with its brief.", "POST", "/v1/sessions/{session_id}/ceremony", []string{"session_id", "kind", "brief", "expected_revision", "idempotency_key"}, map[string]string{"session_id": "string", "kind": "string", "brief": "string", "expected_revision": "integer"}),
 		makeOp("GetCeremony", "get_ceremony", "Read a session's ceremony: its step, state and receipts.", "GET", "/v1/sessions/{session_id}/ceremony", []string{"session_id"}, map[string]string{"session_id": "string"}),
 		makeOp("GetApprovalPolicy", "get_approval_policy", "Read which tools run without an approver.", "GET", "/v1/approval-policy", nil, map[string]string{}),
+		makeOp("ListServers", "list_servers", "List the registered MCP servers and whether each answers.", "GET", "/v1/servers", nil, map[string]string{}),
 		makeOp("ListTools", "list_tools", "List local and registered MCP tools, optionally filtered by origin.", "GET", "/v1/tools", nil, map[string]string{"origin": "string"}),
 		makeOp("CreateToolCall", "create_tool_call", "Create a durable call intent subject to approval policy.", "POST", "/v1/tool-calls", []string{"tool", "arguments", "idempotency_key"}, map[string]string{"tool": "string", "arguments": "object"}),
 		makeOp("GetToolCall", "get_tool_call", "Read a direct call's status and result.", "GET", "/v1/tool-calls/{call_id}", []string{"call_id"}, map[string]string{"call_id": "string"}),

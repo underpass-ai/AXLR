@@ -1,6 +1,6 @@
 # HTTP, gRPC and MCP service parity
 
-`axlr-serve` exposes one inventory of 28 capabilities through HTTP operations,
+`axlr-serve` exposes one inventory of 29 capabilities through HTTP operations,
 gRPC and Streamable HTTP MCP. They share the existing session store, journal,
 tool resolver, approval policy, audit trail and idempotency store. Existing
 REST `/v1` routes remain available.
@@ -62,6 +62,7 @@ are the same values returned by the REST API.
 | `StartCeremony` | `axlr_start_ceremony` | — | Start a debug or delivery ceremony with its brief |
 | `GetCeremony` | `axlr_get_ceremony` | — | Read a session's ceremony: step, state and receipts |
 | `GetApprovalPolicy` | `axlr_get_approval_policy` | — | Read which tools run without an approver |
+| `ListServers` | `axlr_list_servers` | — | List the MCP servers and whether each answers |
 | `ListTools` | `axlr_list_tools` | — | List identities/schemas; optional `origin` is `local` or `mcp` |
 | `CreateToolCall` | `axlr_create_tool_call` | `tool`, `arguments`, `idempotency_key` | Create an exact registered call intent |
 | `GetToolCall` | `axlr_get_tool_call` | `call_id` | Read durable status/result |
@@ -155,7 +156,7 @@ window as HTTP before closing them.
 
 ## Verification
 
-`tui/service/transport_parity_test.go` exercises all 28 verbs over real mTLS HTTP,
+`tui/service/transport_parity_test.go` exercises all 29 verbs over real mTLS HTTP,
 gRPC and MCP with fake model/tool ports. It checks colliding plugin names,
 cross-transport approval/replay executing once, ordered events and MCP live
 progress, roles/unmapped certificates, exact uint64 values, proto/catalogue

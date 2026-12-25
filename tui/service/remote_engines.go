@@ -10,6 +10,8 @@ import (
 	"github.com/underpass-ai/AXLR/tui/domain"
 )
 
+// EngineRegistrations are the engines and the configuration's other MCP
+// servers, with the profile that holds each one's approval.
 func EngineRegistrations(cfg Config) ([]plugins.Registration, []domain.PluginProfile, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, nil, err
@@ -44,6 +46,14 @@ func EngineRegistrations(cfg Config) ([]plugins.Registration, []domain.PluginPro
 		}
 		registrations = append(registrations, registration)
 		profiles = append(profiles, domain.PluginProfile{ID: item.id, Name: root.Text(item.id), Purpose: item.purpose, Approval: cfg.Approvals.plugin(item.id)})
+	}
+	for _, server := range cfg.MCPServers {
+		registration, err := server.registration()
+		if err != nil {
+			return nil, nil, err
+		}
+		registrations = append(registrations, registration)
+		profiles = append(profiles, server.profile())
 	}
 	return registrations, profiles, nil
 }

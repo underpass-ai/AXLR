@@ -22,6 +22,8 @@ Create the Kubernetes Secrets before installation:
 | `model.apiKey.existingSecret` | `api-key` for OpenRouter |
 | `kmp.tls.existingSecret`, `made.tls.existingSecret` | Each has `ca.crt`, `tls.crt`, `tls.key` for remote gRPC mTLS |
 
+More MCP servers go in `mcpServers`, each with `name`, `url` and, when it needs one, the Secret of its bearer token (`bearerToken.existingSecret`, key `token` unless `bearerToken.key` names another). With `networkPolicy.enabled`, `egressTo` on a server opens the way to it. See [the service API](api.md) for what they may do.
+
 Set `kmp.endpoint` and `made.endpoint` to `host:port` and their `tls.serverName` to the DNS identity on each engine certificate. The locked adapter binaries and SHA-256 values are in [`distribution/engines.lock.json`](../distribution/engines.lock.json). The chart does not generate a CA, credentials, a KMP/MADE store or a remote authorization policy. A failed engine connection keeps `readyz` failing. Rotate mounted Secrets through the cluster's normal rollout procedure so adapter processes reconnect; do not replay uncertain calls after rotation.
 
 The Service is `ClusterIP`. The API itself verifies client certificates; any external ingress must preserve TLS through to the pod. The chart rejects `ingress.enabled: true` because a generic Ingress can terminate mTLS before AXLR. Optional NetworkPolicy requires operator-supplied `ingressFrom` and `egressTo` peers covering intended clients, OpenRouter, both engines and DNS. The container runs as UID/GID 65532 with a read-only root filesystem, private Secret mounts and no service-account token. The workspace PVC must be writable by that UID for local write/edit/exec tools; mounting a workspace path does not itself sandbox child processes.

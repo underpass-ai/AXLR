@@ -49,6 +49,8 @@ type Dependencies struct {
 	Labels application.SessionLabelsPort
 	// Sandbox is what local commands run under, which Readiness reports.
 	Sandbox SandboxState
+	// Servers lists the registered MCP servers for ListServers.
+	Servers ServerListPort
 }
 
 type Server struct {
@@ -242,6 +244,7 @@ func (s *Server) apiRoutes() *http.ServeMux {
 	mux.HandleFunc("GET /v1/sessions/{id}/ceremony", s.handleGetCeremony)
 	mux.HandleFunc("POST /v1/sessions/{id}/ceremony", s.handleStartCeremony)
 	mux.HandleFunc("GET /v1/approval-policy", s.handleGetApprovalPolicy)
+	mux.HandleFunc("GET /v1/servers", s.handleListServers)
 	mux.HandleFunc("GET /v1/tools", s.handleTools)
 	mux.HandleFunc("POST /v1/tool-calls", s.handleCreateToolCall)
 	mux.HandleFunc("GET /v1/tool-calls/{id}", s.handleGetToolCall)

@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"errors"
+	"net/http"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,10 @@ import (
 type Registration struct {
 	Manifest Manifest
 	Env      []string
+	// HTTPClient, when set, reaches a remote server, with the credentials
+	// the host gives it; nil uses the default client. A stdio server has
+	// none.
+	HTTPClient *http.Client
 }
 
 func NewRegistration(manifest Manifest, env []string) (Registration, error) {

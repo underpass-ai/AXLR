@@ -31,7 +31,7 @@ var localToolEffects = map[string]bool{"local_read": false, "local_search": fals
 func (a ApprovalConfig) validate(plugins []string) error {
 	for id, mode := range a.Plugins {
 		if !slices.Contains(plugins, id) {
-			return fmt.Errorf("approvals.plugins: %q is not a registered plugin", id)
+			return fmt.Errorf("approvals.plugins: %q is not kmp or made; a server of mcp_servers has its own approval", id)
 		}
 		if mode.Validate() != nil {
 			return fmt.Errorf("approvals.plugins: %s must be manual or auto", id)

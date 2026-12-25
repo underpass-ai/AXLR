@@ -38,6 +38,15 @@ sandbox:
 # is all manual. The keys are the service configuration's: plugins,
 # local_tools and allow_local_effects.
 approvals: {}
+# MCP servers besides KMP and MADE (docs/api.md, "More MCP servers"). Each:
+#   name: tickets
+#   url: https://tickets.example/mcp
+#   approval: manual            # or auto
+#   bearerToken:                # optional
+#     existingSecret: tickets-token
+#     key: token
+#   egressTo: []                # peers opened when networkPolicy is enabled
+mcpServers: []
 kmp:
   endpoint: ""
   tls:
