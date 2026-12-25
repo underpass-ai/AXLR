@@ -71,7 +71,13 @@ func destructiveCommands(workspace Workspace, script, cwd string, rules map[stri
 			j.paths = append(j.paths, word)
 		}
 	}
-	return j.script(script)
+	if rule := j.script(script); rule != "" {
+		return rule
+	}
+	if rules[RuleDeleteOutside] && (&scriptJudge{workspace: workspace, cwd: cwd, privateTmp: privateTmp}).scriptCodeRemoves(script) {
+		return RuleDeleteOutside
+	}
+	return ""
 }
 
 func (j *scriptJudge) script(script string) string {
