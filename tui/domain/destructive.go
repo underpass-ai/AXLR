@@ -113,7 +113,13 @@ func DestructiveReasonOf(workspace Workspace, privateTmp bool, program string, a
 		}
 	}
 	j := scriptJudge{workspace: workspace, rules: rules, cwd: cwd, paths: args, privateTmp: privateTmp}
-	return j.command(program, args)
+	if rule := j.command(program, args); rule != "" {
+		return rule
+	}
+	if rules[RuleDeleteOutside] && j.inlineCodeRemoves(program, args, stdin) {
+		return RuleDeleteOutside
+	}
+	return ""
 }
 
 // wrapperValues are the options of each wrapper that take the next word
