@@ -27,6 +27,11 @@ func ResolveToolCall(snapshot []domain.AvailableTool, call root.ToolCall) (domai
 		// same (until 14 October 2026 such a call resolved and ran).
 		return domain.AvailableTool{}, root.JSONValue{}, true, errors.New(refusal)
 	}
+	if tool.Identity.Kind == domain.ToolKindHost && tool.Identity.LocalOperation == domain.HostOperationCorrectCall {
+		// A correction that holds became the corrected call when the answer
+		// arrived (call_correction.go); one that is still here never runs.
+		return domain.AvailableTool{}, root.JSONValue{}, true, errors.New("the correction names no refused call of this turn: send the complete call")
+	}
 	if tool.Identity.Kind != domain.ToolKindHost || tool.Identity.LocalOperation != domain.HostOperationCallTool {
 		return tool, call.Arguments, true, nil
 	}

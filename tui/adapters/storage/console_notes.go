@@ -1,24 +1,29 @@
 package storage
 
-import "github.com/underpass-ai/AXLR/tui/domain"
+import (
+	root "github.com/underpass-ai/AXLR/domain"
+	"github.com/underpass-ai/AXLR/tui/domain"
+)
 
 // consoleNotes is the part of a session's state <id>.console holds.
 type consoleNotes struct {
 	StoppedCeremony string
 	Chosen          domain.CeremonyChoice
 	Lines           []domain.ConsoleLine
+	Corrections     map[root.ToolCallID]domain.CallCorrection
 }
 
 func (n consoleNotes) empty() bool {
-	return n.StoppedCeremony == "" && n.Chosen == (domain.CeremonyChoice{}) && len(n.Lines) == 0
+	return n.StoppedCeremony == "" && n.Chosen == (domain.CeremonyChoice{}) && len(n.Lines) == 0 && len(n.Corrections) == 0
 }
 
 func notesOf(state domain.SessionState) consoleNotes {
-	return consoleNotes{StoppedCeremony: state.StoppedCeremony, Chosen: state.ChosenCeremony, Lines: state.ConsoleLines}
+	return consoleNotes{StoppedCeremony: state.StoppedCeremony, Chosen: state.ChosenCeremony, Lines: state.ConsoleLines, Corrections: state.Corrections}
 }
 
 func (n consoleNotes) apply(state *domain.SessionState) {
 	state.StoppedCeremony = n.StoppedCeremony
 	state.ChosenCeremony = n.Chosen
 	state.ConsoleLines = n.Lines
+	state.Corrections = n.Corrections
 }

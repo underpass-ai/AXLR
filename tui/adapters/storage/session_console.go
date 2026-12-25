@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	root "github.com/underpass-ai/AXLR/domain"
 	"github.com/underpass-ai/AXLR/tui/domain"
@@ -32,6 +34,40 @@ type sessionConsole struct {
 	// Lines are the console lines shown between messages, such as a
 	// finished plan's outcome; files written before them have none.
 	Lines []sessionConsoleLine `json:"lines,omitempty"`
+	// Corrections are the calls made by correcting a refused one (since 25
+	// December 2026): lost, such a call is only sent to the model whole.
+	Corrections []sessionCorrection `json:"corrections,omitempty"`
+}
+
+// sessionCorrection is one corrected call. Arguments is text, so what the
+// model sent keeps its bytes and its server's prompt cache.
+type sessionCorrection struct {
+	Call      string `json:"call"`
+	Of        string `json:"of"`
+	Arguments string `json:"arguments"`
+}
+
+func encodeCorrections(corrections map[root.ToolCallID]domain.CallCorrection) []sessionCorrection {
+	var out []sessionCorrection
+	for _, call := range slices.Sorted(maps.Keys(corrections)) {
+		out = append(out, sessionCorrection{Call: string(call), Of: string(corrections[call].Of), Arguments: string(corrections[call].Arguments.Bytes())})
+	}
+	return out
+}
+
+func decodeCorrections(records []sessionCorrection) map[root.ToolCallID]domain.CallCorrection {
+	var out map[root.ToolCallID]domain.CallCorrection
+	for _, record := range records {
+		arguments, err := root.NewJSONObject([]byte(record.Arguments))
+		if err != nil || record.Call == "" || record.Of == "" {
+			continue
+		}
+		if out == nil {
+			out = map[root.ToolCallID]domain.CallCorrection{}
+		}
+		out[root.ToolCallID(record.Call)] = domain.CallCorrection{Of: root.ToolCallID(record.Of), Arguments: arguments}
+	}
+	return out
 }
 
 func encodeConsoleLines(lines []domain.ConsoleLine) []sessionConsoleLine {
@@ -104,7 +140,7 @@ func (s *SessionStore) readConsole(id domain.SessionID) consoleNotes {
 	if json.NewDecoder(bytes.NewReader(data)).Decode(&record) != nil || record.Version != sessionConsoleVersion {
 		return consoleNotes{}
 	}
-	return consoleNotes{StoppedCeremony: record.StoppedCeremony, Chosen: domain.CeremonyChoice{Definition: record.ChosenCeremony, Version: record.ChosenVersion}, Lines: decodeConsoleLines(record.Lines)}
+	return consoleNotes{StoppedCeremony: record.StoppedCeremony, Chosen: domain.CeremonyChoice{Definition: record.ChosenCeremony, Version: record.ChosenVersion}, Lines: decodeConsoleLines(record.Lines), Corrections: decodeCorrections(record.Corrections)}
 }
 
 func (s *SessionStore) writeConsole(id domain.SessionID, notes consoleNotes) error {
@@ -114,7 +150,7 @@ func (s *SessionStore) writeConsole(id domain.SessionID, notes consoleNotes) err
 		}
 		return nil
 	}
-	data, err := json.Marshal(sessionConsole{Version: sessionConsoleVersion, StoppedCeremony: notes.StoppedCeremony, ChosenCeremony: notes.Chosen.Definition, ChosenVersion: notes.Chosen.Version, Lines: encodeConsoleLines(notes.Lines)})
+	data, err := json.Marshal(sessionConsole{Version: sessionConsoleVersion, StoppedCeremony: notes.StoppedCeremony, ChosenCeremony: notes.Chosen.Definition, ChosenVersion: notes.Chosen.Version, Lines: encodeConsoleLines(notes.Lines), Corrections: encodeCorrections(notes.Corrections)})
 	if err != nil {
 		return err
 	}

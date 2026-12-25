@@ -154,3 +154,26 @@ func TestTurnFailureLinesAreKeptBesideTheSnapshot(t *testing.T) {
 		t.Fatalf("%v\n got %+v\nwant %+v", err, lines, s.ConsoleLines())
 	}
 }
+
+// A corrected call is known as one after the console closes, so the model
+// is not sent its whole arguments again (issue #325); a record that cannot
+// be read is dropped, not the session.
+func TestCorrectionsAreKeptBesideTheSnapshot(t *testing.T) {
+	store, dir := openStore(t)
+	const id = "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
+	state := plannedSession(t, id).Export()
+	sent, err := root.NewJSONObject([]byte(`{"call_id":"one","set":{"mode":"create"}}`))
+	must(t, err)
+	state.Corrections = map[root.ToolCallID]domain.CallCorrection{"two": {Of: "one", Arguments: sent}}
+	s, err := domain.RestoreSession(state)
+	must(t, err)
+	must(t, store.Save(context.Background(), s))
+	loaded, err := store.Load(context.Background(), id)
+	if err != nil || !reflect.DeepEqual(loaded.Corrections(), s.Corrections()) || len(loaded.Corrections()) != 1 {
+		t.Fatalf("%v\n got %+v\nwant %+v", err, loaded.Corrections(), s.Corrections())
+	}
+	must(t, os.WriteFile(filepath.Join(dir, id+".console"), []byte(`{"version":1,"corrections":[{"call":"two","of":"one","arguments":"{"},{"call":"","of":"one","arguments":"{}"}]}`), 0600))
+	if loaded, err = store.Load(context.Background(), id); err != nil || len(loaded.Corrections()) != 0 {
+		t.Fatalf("%v %+v", err, loaded.Corrections())
+	}
+}

@@ -117,16 +117,17 @@ func compactRun(s domain.Session) (domain.CeremonyRun, compactStep, bool) {
 
 // compactHostTools are the host tools a compact step offers; axlr_judge is
 // added only when the console enables Jev.
-var compactHostTools = map[root.ToolName]bool{HostStepDoneName: true, HostHistoryName: true, HostJudgeName: true}
+var compactHostTools = map[root.ToolName]bool{HostStepDoneName: true, HostHistoryName: true, HostJudgeName: true, HostCorrectCallName: true}
 
 // compactTools narrows the session's tools for a compact step: the local
 // tools (without write and edit when the step only reads), axlr_step_done
-// with the step's own schema, and axlr_history.
+// with the step's own schema, axlr_history and, where it writes,
+// axlr_correct_call.
 func compactTools(tools []root.ToolDefinition, step compactStep) []root.ToolDefinition {
 	out := tools[:0:0]
 	for _, tool := range tools {
 		switch {
-		case step.readOnly && (tool.Name == "local_write" || tool.Name == "local_edit"):
+		case step.readOnly && (tool.Name == "local_write" || tool.Name == "local_edit" || tool.Name == HostCorrectCallName):
 		case strings.HasPrefix(string(tool.Name), "axlr_") && !compactHostTools[tool.Name]:
 		case tool.Name == HostStepDoneName:
 			if step.schema != "" {

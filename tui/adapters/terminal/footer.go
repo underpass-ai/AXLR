@@ -208,7 +208,9 @@ func (m AppModel) activityLabel(status StatusBar) string {
 				label = m.Theme.Tf("status.reasoningProgress", formatBytes(status.ReasoningBytes))
 			}
 		case domain.ProviderToolCall:
-			if status.PreparingTool != "" {
+			if status.PreparingTool == string(application.HostCorrectCallName) {
+				label = m.Theme.Tf("status.correctingArguments", formatBytes(status.PreparingBytes), formatElapsedMMSS(status.PreparingElapsed))
+			} else if status.PreparingTool != "" {
 				label = m.Theme.Tf("status.preparingToolElapsed", status.PreparingTool, formatBytes(status.PreparingBytes), formatElapsedMMSS(status.PreparingElapsed))
 			} else if status.PreparingElapsed > 0 || status.PreparingBytes > 0 {
 				label = m.Theme.Tf("status.preparingToolsElapsed", formatBytes(status.PreparingBytes), formatElapsedMMSS(status.PreparingElapsed))
