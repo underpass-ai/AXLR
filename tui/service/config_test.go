@@ -113,3 +113,23 @@ func TestOptionalGRPCListenerValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestAllowedModelsAreModelIDsListedOnce(t *testing.T) {
+	cfg := validConfig(t.TempDir())
+	if !cfg.AllowsModel("any/model") {
+		t.Fatal("an empty list allows every model")
+	}
+	cfg.AllowedModels = []string{"a/one", "b/two"}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.AllowsModel("b/two") || cfg.AllowsModel("any/model") {
+		t.Fatal("the list does not decide")
+	}
+	for _, bad := range [][]string{{""}, {"a/one", "a/one"}, {"a\nb"}} {
+		cfg.AllowedModels = bad
+		if err := cfg.Validate(); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}

@@ -29,6 +29,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		Routing     json.RawMessage `json:"routing"`
 		Skills      json.RawMessage `json:"skills"`
 		Correlation json.RawMessage `json:"correlation"`
+		Mode        string          `json:"mode"`
 	}
 	if !readJSON(w, r, &input) {
 		return
@@ -51,6 +52,13 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, requestID(r), 422, "invalid_model", "invalid model")
 		return
+	}
+	var mode domain.WorkMode
+	if input.Mode != "" {
+		if mode, err = policyMode(input.Mode); err != nil {
+			writeError(w, requestID(r), 422, "invalid_mode", err.Error())
+			return
+		}
 	}
 	var policy *domain.ExecutionPolicy
 	if given(input.Policy) {
@@ -171,6 +179,16 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if input.Mode != "" {
+		if err := session.SetMode(mode); err != nil {
+			writeError(w, requestID(r), 422, "invalid_mode", "invalid mode: "+err.Error())
+			return
+		}
+	}
+	if denied := s.deniedModel(session); denied != "" {
+		writeError(w, requestID(r), 422, "invalid_model", modelNotAllowed(denied))
+		return
+	}
 	if err := s.sessions.Save(r.Context(), session); err != nil {
 		writeError(w, requestID(r), 500, "storage_error", "unable to save session")
 		return
@@ -211,7 +229,7 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, requestID(r), 500, "storage_error", "unable to read events")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"id": state.ID, "model": state.Model, "status": state.Status, "revision": state.Revision, "operation_id": state.OperationID, "last_sequence": len(last), "messages": state.Messages, "pending": session.Pending(), "result": s.executionResult(session, ""), "receipt": s.executionReceipt(session), "policy": executionPolicy(session), "budget": executionBudget(session), "sandbox": executionSandbox(session), "skills": executionSkills(session), "routing": executionRouting(session), "correlation": executionCorrelation(session)})
+	writeJSON(w, 200, map[string]any{"id": state.ID, "title": s.sessionTitle(r.Context(), session), "mode": session.Mode(), "model": state.Model, "status": state.Status, "revision": state.Revision, "operation_id": state.OperationID, "last_sequence": len(last), "messages": state.Messages, "pending": session.Pending(), "result": s.executionResult(session, ""), "receipt": s.executionReceipt(session), "policy": executionPolicy(session), "budget": executionBudget(session), "sandbox": executionSandbox(session), "skills": executionSkills(session), "routing": executionRouting(session), "correlation": executionCorrelation(session)})
 }
 
 func (s *Server) handleStartTurn(w http.ResponseWriter, r *http.Request) {
@@ -261,6 +279,11 @@ func (s *Server) handleStartTurn(w http.ResponseWriter, r *http.Request) {
 	}
 	if session.Status() != domain.StatusIdle && session.Status() != domain.StatusComplete && session.Status() != domain.StatusInterrupted || len(session.Pending()) != 0 {
 		writeError(w, requestID(r), 409, "invalid_state", "session is not ready for a turn")
+		return
+	}
+	if denied := s.deniedModel(session); denied != "" {
+		// The list may have changed since the session was created.
+		writeError(w, requestID(r), 422, "invalid_model", modelNotAllowed(denied))
 		return
 	}
 	s.mu.Lock()

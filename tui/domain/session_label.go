@@ -12,6 +12,25 @@ import (
 // MaxSessionTitleRunes bounds a manual or agent-defined session title.
 const MaxSessionTitleRunes = 120
 
+// NewSessionTitle is a title a person gives a session: one line of 1 to
+// MaxSessionTitleRunes characters, its surrounding blanks trimmed.
+func NewSessionTitle(raw string) (axlr.Text, error) {
+	title, err := axlr.NewText(strings.TrimSpace(raw))
+	if err != nil {
+		return "", err
+	}
+	if title == "" {
+		return "", errors.New("session title is empty")
+	}
+	if strings.IndexFunc(string(title), unicode.IsControl) >= 0 {
+		return "", errors.New("session title must be one line without control characters")
+	}
+	if utf8.RuneCountInString(string(title)) > MaxSessionTitleRunes {
+		return "", errors.New("session title is too long")
+	}
+	return title, nil
+}
+
 // SessionLabel keeps the display title, archive flag and selected memory scope
 // apart from the session transcript. Manual titles take precedence.
 type SessionLabel struct {

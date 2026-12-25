@@ -29,21 +29,12 @@ func (s *Server) handleCloseSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, requestID(r), 400, "invalid_id", "invalid session ID")
 		return
 	}
-	lock := s.sessionLock(id)
-	lock.Lock()
-	defer lock.Unlock()
-	session, ok := s.ownedSession(w, r)
+	session, unlock, ok := s.lockBetweenTurns(w, r, input.ExpectedRevision)
 	if !ok {
 		return
 	}
-	if session.Export().Revision != input.ExpectedRevision {
-		writeError(w, requestID(r), 409, "stale_revision", "session revision changed")
-		return
-	}
-	s.mu.Lock()
-	_, active := s.operations[id]
-	s.mu.Unlock()
-	if active || session.Status() == domain.StatusStreaming || len(session.Pending()) != 0 {
+	defer unlock()
+	if session.Status() == domain.StatusStreaming || len(session.Pending()) != 0 {
 		writeError(w, requestID(r), 409, "operation_in_progress", "session has a running turn; cancel it first")
 		return
 	}

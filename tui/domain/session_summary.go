@@ -17,6 +17,10 @@ type SessionSummary struct {
 	MessageCount int
 	// Mode is the session's work mode, empty for a normal session.
 	Mode WorkMode
+	// Owner and Revision are the service's metadata: the principal the
+	// session belongs to and its save count; empty in a console session.
+	Owner    string
+	Revision uint64
 	// Text is the session's prompts and replies, one after another, cut at
 	// MaxSummaryTextBytes: what the session picker's filter searches
 	// besides the title. A store may leave it empty.

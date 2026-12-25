@@ -9,6 +9,19 @@ security:
   - clientCertificate: []
 paths:
   /v1/sessions:
+    get:
+      operationId: listSessions
+      description: Requires session_client or admin. Lists the caller's sessions, or every principal's for an admin, newest first. A session saved between two pages moves to the front of the list; start again without a cursor to see it there.
+      parameters:
+        - {name: cursor, in: query, schema: {type: string}, description: The next_cursor of the page before; absent starts at the newest session.}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      responses:
+        '200':
+          description: One page of sessions.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SessionPage'}
+        default: {$ref: '#/components/responses/Error'}
     post:
       operationId: createSession
       description: Requires session_client or admin. Workspace is fixed by the server.
@@ -21,6 +34,7 @@ paths:
               additionalProperties: false
               description: Needs a model, or a routing whose first candidate becomes the session's model; without either, 422 invalid_model.
               properties:
+                mode: {$ref: '#/components/schemas/WorkMode'}
                 model: {type: string, minLength: 1, description: The session's model; with a routing, absent takes its first candidate.}
                 policy:
                   description: The execution's policy (the runtime contract); the session keeps it and every turn and decision applies it.
@@ -61,6 +75,93 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Session'}
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      operationId: setSessionTitle
+      description: Owner or admin only. Sets the title the session is listed by; neither the loop's titling nor the model replaces it. The title is not part of the transcript, so it can change while a turn runs and the revision stays as it was. A replayed key answers with the current title.
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [title, expected_revision]
+              properties:
+                title: {type: string, minLength: 1, maxLength: 120, description: 'One line, without control characters; otherwise 422 invalid_title.'}
+                expected_revision: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: Title saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [session_id, title, revision]
+                properties:
+                  session_id: {type: string}
+                  title: {type: string}
+                  revision: {type: integer}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/sessions/{id}/model:
+    parameters:
+      - {$ref: '#/components/parameters/SessionID'}
+    post:
+      operationId: changeSessionModel
+      description: Owner or admin only. Changes the model of the session's next turns. 409 operation_in_progress while a turn runs; 409 invalid_state while a call waits for a decision or when a routing chooses the session's models; 422 invalid_model for a model outside the service's allowed_models.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [model, expected_revision]
+              properties:
+                model: {type: string, minLength: 1}
+                expected_revision: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: Model changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [model, revision]
+                properties:
+                  model: {type: string}
+                  revision: {type: integer}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/sessions/{id}/mode:
+    parameters:
+      - {$ref: '#/components/parameters/SessionID'}
+    post:
+      operationId: setSessionMode
+      description: Owner or admin only. Sets the work mode of the session's next turns. 409 operation_in_progress while a turn runs; 409 invalid_state while a call waits for a decision; 422 invalid_mode for any other mode.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mode, expected_revision]
+              properties:
+                mode: {$ref: '#/components/schemas/WorkMode'}
+                expected_revision: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: Mode changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mode, revision]
+                properties:
+                  mode: {$ref: '#/components/schemas/WorkMode'}
+                  revision: {type: integer}
         default: {$ref: '#/components/responses/Error'}
   /v1/sessions/{id}/turns:
     parameters:
@@ -246,7 +347,7 @@ paths:
         default: {$ref: '#/components/responses/Error'}
   /v1/operations/{verb}:
     parameters:
-      - {name: verb, in: path, required: true, schema: {type: string, enum: [Read, Write, Edit, Exec, ListPlugins, CallPlugin, CreateSession, GetSession, StartTurn, StreamEvents, DecideSessionTool, CancelSessionTurn, ListTools, CreateToolCall, GetToolCall, DecideToolCall, Liveness, Readiness]}}
+      - {name: verb, in: path, required: true, schema: {type: string, enum: [Read, Write, Edit, Exec, ListPlugins, CallPlugin, CreateSession, GetSession, StartTurn, StreamEvents, DecideSessionTool, CancelSessionTurn, CloseSession, ListSessions, SetSessionTitle, ChangeSessionModel, SetSessionMode, ListTools, CreateToolCall, GetToolCall, DecideToolCall, Liveness, Readiness]}}
     post:
       operationId: invokeOperation
       description: >-
@@ -283,7 +384,7 @@ paths:
       description: >-
         Stateless MCP Streamable HTTP endpoint on the API listener. Each POST carries one
         JSON-RPC 2.0 message and is authenticated by its own client certificate; no MCP session
-        ID is issued. tools/list returns the 18 axlr_* tools and tools/call returns the
+        ID is issued. tools/list returns one axlr_* tool per verb of /v1/operations and tools/call returns the
         OperationResult envelope as structuredContent and as text, with isError set for
         status_code 400 and above. GET and DELETE return 405.
       requestBody:
@@ -353,6 +454,27 @@ components:
             code: {type: string}
             message: {type: string}
             request_id: {type: string}
+    WorkMode:
+      type: string
+      enum: [normal, review, writer, research]
+      description: How the session works, normal by default. A mode is a policy over the tools, not a sandbox; the modes that start a ceremony are not accepted here.
+    SessionPage:
+      type: object
+      required: [sessions, next_cursor]
+      properties:
+        sessions:
+          type: array
+          items:
+            type: object
+            required: [id, title, model, status, revision, updated_at]
+            properties:
+              id: {type: string}
+              title: {type: string, description: The title set by a client or the model, else one derived from the first prompt; empty before it.}
+              model: {type: string}
+              status: {type: string, enum: [idle, streaming, approval, interrupted, complete]}
+              revision: {type: integer}
+              updated_at: {type: string, format: date-time}
+        next_cursor: {type: [string, 'null'], description: Where the next page starts; null on the last one.}
     CreatedSession:
       type: object
       required: [id, model, status, revision]
@@ -363,9 +485,11 @@ components:
         revision: {type: integer, minimum: 1}
     Session:
       type: object
-      required: [id, model, status, revision, last_sequence, messages]
+      required: [id, title, mode, model, status, revision, last_sequence, messages]
       properties:
         id: {type: string}
+        title: {type: string}
+        mode: {$ref: '#/components/schemas/WorkMode'}
         model: {type: string}
         status: {type: string, enum: [idle, streaming, approval, interrupted, complete]}
         revision: {type: integer}

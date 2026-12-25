@@ -208,6 +208,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		Skills:       catalogSkills.Store,
 		Sessions:     sessions,
 		Lifecycle:    lifecycle,
+		Labels:       labels,
 	}
 	server, err := service.NewServer(cfg, deps)
 	if err != nil {

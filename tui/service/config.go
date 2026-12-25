@@ -9,7 +9,10 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	root "github.com/underpass-ai/AXLR/domain"
 )
 
 type EngineConfig struct {
@@ -34,9 +37,12 @@ type Config struct {
 	// the console's loop reads there: local models, the context cap, Jev,
 	// forged tools and catalogs, the cost cap and the exec sandbox. Empty
 	// keeps the defaults.
-	SettingsFile string       `json:"settings_file,omitempty"`
-	KMP          EngineConfig `json:"kmp"`
-	MADE         EngineConfig `json:"made"`
+	SettingsFile string `json:"settings_file,omitempty"`
+	// AllowedModels are the only models a session may use, its routing's
+	// candidates included; empty allows every model.
+	AllowedModels []string     `json:"allowed_models,omitempty"`
+	KMP           EngineConfig `json:"kmp"`
+	MADE          EngineConfig `json:"made"`
 }
 
 func LoadConfig(path string) (Config, error) {
@@ -62,7 +68,22 @@ func LoadConfig(path string) (Config, error) {
 	return cfg, cfg.Validate()
 }
 
+// AllowsModel reports a model allowed_models admits.
+func (c Config) AllowsModel(model root.ModelID) bool {
+	return len(c.AllowedModels) == 0 || slices.Contains(c.AllowedModels, string(model))
+}
+
 func (c Config) Validate() error {
+	allowed := map[string]bool{}
+	for _, model := range c.AllowedModels {
+		if _, err := root.NewModelID(model); err != nil {
+			return fmt.Errorf("allowed_models: %q is not a model ID", model)
+		}
+		if allowed[model] {
+			return fmt.Errorf("allowed_models: %q is listed twice", model)
+		}
+		allowed[model] = true
+	}
 	if c.APIListen == "" || c.ProbeListen == "" {
 		return errors.New("API and probe listeners are required")
 	}

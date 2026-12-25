@@ -26,13 +26,17 @@ func operations() []operation {
 		makeOp("Exec", "exec", "Request an approved local program execution.", "POST", "/v1/tool-calls", []string{"arguments", "idempotency_key"}, map[string]string{"arguments": "object"}),
 		makeOp("ListPlugins", "list_plugins", "List exact registered external tool identities and schemas.", "GET", "/v1/tools", nil, map[string]string{}),
 		makeOp("CallPlugin", "call_plugin", "Request one exact registered plugin/tool pair under approval policy.", "POST", "/v1/tool-calls", []string{"plugin_id", "tool_name", "arguments", "idempotency_key"}, map[string]string{"plugin_id": "string", "tool_name": "string", "arguments": "object"}),
-		makeOp("CreateSession", "create_session", "Create a normal service session, optionally under an execution's policy, budget, sandbox, pinned skills, routing and correlation; the model may be left out with a routing, whose first candidate it takes.", "POST", "/v1/sessions", nil, map[string]string{"model": "string", "policy": "object", "budget": "object", "sandbox": "object", "skills": "array", "routing": "object", "correlation": "object"}),
+		makeOp("CreateSession", "create_session", "Create a normal service session, optionally under an execution's policy, budget, sandbox, pinned skills, routing and correlation; the model may be left out with a routing, whose first candidate it takes.", "POST", "/v1/sessions", nil, map[string]string{"mode": "string", "model": "string", "policy": "object", "budget": "object", "sandbox": "object", "skills": "array", "routing": "object", "correlation": "object"}),
 		makeOp("GetSession", "get_session", "Read an owned session, transcript and pending calls.", "GET", "/v1/sessions/{session_id}", []string{"session_id"}, map[string]string{"session_id": "string"}),
 		makeOp("StartTurn", "start_turn", "Start a model turn with revision and idempotency guards.", "POST", "/v1/sessions/{session_id}/turns", []string{"session_id", "prompt", "expected_revision", "idempotency_key"}, map[string]string{"session_id": "string", "prompt": "string", "expected_revision": "integer"}),
 		makeOp("StreamEvents", "stream_events", "Replay and briefly follow ordered session events; return a resume cursor. MCP progress notifications carry live events when a progress token is supplied.", "GET", "/v1/sessions/{session_id}/events", []string{"session_id"}, map[string]string{"session_id": "string", "after": "integer", "max_events": "integer", "wait_ms": "integer"}),
 		makeOp("DecideSessionTool", "decide_session_tool", "Approve or deny one pending session call.", "POST", "/v1/sessions/{session_id}/approvals/{call_id}", []string{"session_id", "call_id", "decision", "expected_revision", "idempotency_key"}, map[string]string{"session_id": "string", "call_id": "string", "decision": "string", "expected_revision": "integer"}),
 		makeOp("CancelSessionTurn", "cancel_session_turn", "Cancel a session turn without rolling back completed effects.", "POST", "/v1/sessions/{session_id}/cancel", []string{"session_id", "expected_revision"}, map[string]string{"session_id": "string", "expected_revision": "integer"}),
 		makeOp("CloseSession", "close_session", "End a session's MADE instance; a later turn continues in its successor.", "POST", "/v1/sessions/{session_id}/close", []string{"session_id", "expected_revision"}, map[string]string{"session_id": "string", "expected_revision": "integer"}),
+		makeOp("ListSessions", "list_sessions", "List your sessions, newest first, one page at a time.", "GET", "/v1/sessions", nil, map[string]string{"cursor": "string", "limit": "integer"}),
+		makeOp("SetSessionTitle", "set_session_title", "Set a session's title; automatic titling never replaces it.", "PATCH", "/v1/sessions/{session_id}", []string{"session_id", "title", "expected_revision", "idempotency_key"}, map[string]string{"session_id": "string", "title": "string", "expected_revision": "integer"}),
+		makeOp("ChangeSessionModel", "change_session_model", "Change the model of a session's next turns, between turns.", "POST", "/v1/sessions/{session_id}/model", []string{"session_id", "model", "expected_revision"}, map[string]string{"session_id": "string", "model": "string", "expected_revision": "integer"}),
+		makeOp("SetSessionMode", "set_session_mode", "Set a session's work mode (normal, review, writer or research), between turns. A mode is a tool policy, not a sandbox.", "POST", "/v1/sessions/{session_id}/mode", []string{"session_id", "mode", "expected_revision"}, map[string]string{"session_id": "string", "mode": "string", "expected_revision": "integer"}),
 		makeOp("ListTools", "list_tools", "List local and registered MCP tools, optionally filtered by origin.", "GET", "/v1/tools", nil, map[string]string{"origin": "string"}),
 		makeOp("CreateToolCall", "create_tool_call", "Create a durable call intent subject to approval policy.", "POST", "/v1/tool-calls", []string{"tool", "arguments", "idempotency_key"}, map[string]string{"tool": "string", "arguments": "object"}),
 		makeOp("GetToolCall", "get_tool_call", "Read a direct call's status and result.", "GET", "/v1/tool-calls/{call_id}", []string{"call_id"}, map[string]string{"call_id": "string"}),
@@ -55,6 +59,9 @@ func (op operation) schema() map[string]any {
 		}
 		if name == "max_events" {
 			field["minimum"], field["maximum"] = 1, 256
+		}
+		if name == "limit" {
+			field["minimum"], field["maximum"] = 1, maxSessionPage
 		}
 		if name == "idempotency_key" {
 			field["pattern"] = keyPattern.String()
