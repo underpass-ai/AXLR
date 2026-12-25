@@ -200,7 +200,7 @@ What the constraints exclude, before any ranking, for each request:
 |---|---|
 | Reach | No client can send to it: not a `local_models` entry, and no OpenRouter key |
 | `allow_remote_providers: false` | It runs off this host. A model is on this host only when it is a `local_models` entry whose `url` names a loopback address: `localhost`, a name under `.localhost`, `127.0.0.0/8` or `::1`. A server elsewhere on the network, a native Anthropic or OpenAI entry and every OpenRouter model are remote |
-| The window | The request, as AXLR counts it for that model, exceeds the model's context cap (three quarters of a local model's `context_tokens`, a remote model's `prompt_tokens`), narrowed by `max_context_tokens` |
+| The window | The request, as AXLR counts it for that model, exceeds the model's context cap (a local model's `context_tokens` without its `max_output_tokens` and margin, three quarters of it when that limit is not set; a remote model's `prompt_tokens`), narrowed by `max_context_tokens` |
 | `max_request_usd` | The request is expected to cost more than the ceiling, or its cost cannot be told: a remote model never seen to report a cost and absent from OpenRouter's catalog |
 
 How the objective ranks the rest:

@@ -341,16 +341,46 @@ var llamaContextOverflow = regexp.MustCompile(`(?i)request \(([0-9]+) tokens\) e
 // wording was read, and such a refusal failed the turn instead of compacting.
 var openAIContextOverflow = regexp.MustCompile(`(?i)maximum context length is ([0-9]+) tokens.{0,40}?(?:you requested|resulted in|request has) ([0-9]+)`)
 
+// openAIOverflowReply is the part of such a refusal that says how much of
+// what was requested was the reply's limit: "(33001 in the messages, 1000
+// in the completion)", or "(16384 > 32768 - 20000)" when it names the
+// prompt alone. The reply counts toward the refusal, not toward the prompt.
+var openAIOverflowReply = regexp.MustCompile(`(?i)\(([0-9]+) in the messages, ([0-9]+) in the completion\)|\(([0-9]+) > [0-9]+ - [0-9]+\)`)
+
 // localContextRetryCap is the single retry's cap in the console's own
-// count: three quarters of the server's window, or the configured cap if
-// smaller, scaled by the server's count of the refused request against the
-// console's (counted). 0 when err is no overflow refusal.
-func localContextRetryCap(err error, counted, configured int) int {
+// count: what a request may take in the server's window (capIn), or the
+// configured cap if smaller, scaled by the server's count of the refused
+// request against the console's (counted). 0 when err is no overflow
+// refusal, or a smaller prompt would not answer it: the reply's own limit
+// is what does not fit.
+func localContextRetryCap(err error, counted, configured int, capIn func(window int) int) int {
 	prompt, window, ok := llamaOverflow(err)
 	if !ok || counted <= 0 {
 		return 0
 	}
-	return int(float64(counted) * float64(min(configured, window/4*3)) / float64(prompt))
+	cap := min(configured, capIn(window))
+	if cap >= prompt {
+		return 0
+	}
+	return int(float64(counted) * float64(cap) / float64(prompt))
+}
+
+// servedContextCap is the cap a model's request has in a window its server
+// reported: three quarters of it when nothing is known of the replies.
+func (u ContinueTurnUseCase) servedContextCap(model root.ModelID) func(int) int {
+	if served, ok := u.Windows.(ServedWindowPort); ok {
+		return func(window int) int { return served.ServedContextCap(model, window) }
+	}
+	return func(window int) int { return domain.OutputReserve{}.PromptCap(domain.ContextWindow(window)) }
+}
+
+// reservedTokens is what a local model's window keeps beyond cap; zero for
+// a remote model or an unknown window.
+func (u ContinueTurnUseCase) reservedTokens(model root.ModelID, cap int) int {
+	if cap <= 0 || u.Windows == nil {
+		return 0
+	}
+	return max(u.Windows.ContextWindow(model).Tokens()-cap, 0)
 }
 
 // llamaOverflow reads the prompt and the window a local server (llama.cpp,
@@ -371,7 +401,19 @@ func llamaOverflow(err error) (prompt, window int, ok bool) {
 	}
 	prompt, promptErr := strconv.Atoi(promptText)
 	window, windowErr := strconv.Atoi(windowText)
-	if promptErr != nil || windowErr != nil || window < 4 || prompt < window {
+	if promptErr != nil || windowErr != nil || window < 4 {
+		return 0, 0, false
+	}
+	reply := 0
+	if counts := openAIOverflowReply.FindStringSubmatch(failure.Message); len(counts) == 4 {
+		if counts[1] != "" {
+			prompt, _ = strconv.Atoi(counts[1])
+			reply, _ = strconv.Atoi(counts[2])
+		} else {
+			reply, _ = strconv.Atoi(counts[3])
+		}
+	}
+	if prompt <= 0 || prompt+reply < window {
 		return 0, 0, false
 	}
 	return prompt, window, true

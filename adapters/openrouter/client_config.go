@@ -15,6 +15,9 @@ type ClientConfig struct {
 	// Thinking false asks a local server's chat template to turn the
 	// model's thinking off; nil leaves the server's default.
 	Thinking *bool
+	// MaxTokens limits every reply of an endpoint other than OpenRouter,
+	// whose models take theirs from Models; zero sends no limit.
+	MaxTokens int
 	// Models are request options by the exact model id a request names, so
 	// an id with a :nitro suffix is another entry. Only OpenRouter receives
 	// them: a client for another endpoint sends none.

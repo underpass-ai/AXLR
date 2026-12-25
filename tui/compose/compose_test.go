@@ -2,7 +2,9 @@ package compose
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -245,6 +247,48 @@ func TestLocalModelsConnectByAPI(t *testing.T) {
 		t.Fatal("a remote server over http must still refuse the launch")
 	}
 }
+
+// Each entry's reply limit reserves its window and reaches its server; the
+// global context_tokens cap and the window the server serves still lower
+// the prompt, and a remote model keeps its prompt budget.
+func TestLocalModelsReserveTheirReplyLimit(t *testing.T) {
+	entry := storage.LocalModel{ID: "local/big", URL: "http://127.0.0.1:8080/v1", ContextTokens: 1 << 20, MaxOutputTokens: 16384, ContextMarginTokens: 8192}
+	none := func(string) string { return "" }
+	setup := NewLocalModels(storage.UserSettings{LocalModels: []storage.LocalModel{entry}}, none)
+	if got := setup.Windows.ContextCap("local/big"); got != 1_024_000 {
+		t.Fatalf("cap %d", got)
+	}
+	if got := setup.Windows.ContextCap("openai/gpt"); got != domain.DefaultPromptTokens {
+		t.Fatalf("remote cap %d", got)
+	}
+	setup.Windows.ObserveServedWindow("local/big", 131072)
+	if got := setup.Windows.ContextCap("local/big"); got != 106_496 || setup.Windows.ServedContextCap("local/big", 131072) != got {
+		t.Fatalf("cap in the served window %d", got)
+	}
+	capped := NewLocalModels(storage.UserSettings{ContextTokens: 65536, LocalModels: []storage.LocalModel{entry}}, none)
+	if got := capped.Windows.ContextCap("local/big"); got != 40_960 {
+		t.Fatalf("cap under context_tokens %d", got)
+	}
+	for api, field := range map[string]string{storage.APIChat: `"max_tokens":16384`, storage.APIAnthropic: `"max_tokens":16384`, storage.APIResponses: `"max_output_tokens":16384`} {
+		entry.API = api
+		var sent []byte
+		routes, _, err := NewLocalModels(storage.UserSettings{LocalModels: []storage.LocalModel{entry}}, none).Connect(&http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			sent, _ = io.ReadAll(r.Body)
+			return nil, errors.New("offline")
+		})})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = routes["local/big"].Client.Complete(context.Background(), root.CompletionRequest{Model: "m", Messages: []root.Message{{Role: root.RoleUser, Content: "Hi"}}})
+		if !strings.Contains(string(sent), field) {
+			t.Errorf("%s sent %s", api, sent)
+		}
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 type memoryUsage map[domain.SessionID]domain.UsageLedger
 

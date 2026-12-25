@@ -9,6 +9,8 @@ type requestDTO struct {
 	Input  []any     `json:"input"`
 	Tools  []toolDTO `json:"tools,omitempty"`
 	Stream bool      `json:"stream,omitempty"`
+	// MaxOutputTokens limits the reply; absent leaves it to the model.
+	MaxOutputTokens int `json:"max_output_tokens,omitempty"`
 	// Store false keeps nothing on the server: AXLR's history is the record,
 	// and the reasoning comes back encrypted to be replayed.
 	Store     bool            `json:"store"`

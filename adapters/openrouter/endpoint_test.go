@@ -125,6 +125,32 @@ func TestThinkingOffReachesTheChatTemplate(t *testing.T) {
 	}
 }
 
+// The client's own max_tokens limits every reply of another endpoint, and
+// never reaches OpenRouter, whose models carry theirs.
+func TestEndpointReplyLimitIsSent(t *testing.T) {
+	for target, want := range map[string]string{
+		"http://127.0.0.1:8080/v1/chat/completions": `"max_tokens":16384`,
+		"": "",
+	} {
+		client, err := New(ClientConfig{APIKey: "k", Endpoint: target, MaxTokens: 16384, HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			raw, _ := io.ReadAll(r.Body)
+			if want == "" && strings.Contains(string(raw), "max_tokens") || !strings.Contains(string(raw), want) {
+				t.Errorf("%q sent %s", target, raw)
+			}
+			return testResponse(200, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`), nil
+		})}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.Complete(context.Background(), simpleCompletionRequest()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := New(ClientConfig{Endpoint: "http://127.0.0.1:8080/v1/chat/completions", MaxTokens: -1}); err == nil {
+		t.Fatal("a negative max_tokens was accepted")
+	}
+}
+
 // A local server's broken stream is reported as that server's failure, not
 // OpenRouter's: an unterminated body, a cut event and an error event.
 func TestStreamFailuresNameTheEndpoint(t *testing.T) {
