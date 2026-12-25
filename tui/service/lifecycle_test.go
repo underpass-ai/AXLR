@@ -19,7 +19,8 @@ import (
 type bigCounter struct{}
 
 func (bigCounter) Count(text string) int {
-	if strings.Contains(text, "BIG") {
+	// The answer itself, not the successor's note that quotes it.
+	if strings.HasPrefix(text, "BIG") {
 		return 1000
 	}
 	return 1

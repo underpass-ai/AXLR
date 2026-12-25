@@ -293,7 +293,7 @@ paths:
       - {$ref: '#/components/parameters/SessionID'}
     post:
       operationId: grantSessionBudget
-      description: Requires approver or admin; the owner need not be the approver. Allows the session usd more than max_session_usd, writes an audit record and journals budget.granted. A replayed key answers with the limits as they stand and grants nothing more. 409 invalid_state when sessions have no cost limit.
+      description: Requires approver or admin; the owner need not be the approver. Allows the session usd more than max_session_usd, writes an audit record and journals budget.granted. A replayed key answers with the limits as they stand and grants nothing more. 409 invalid_state when sessions have no cost limit, 409 grant_incomplete for a replayed key whose grant did not complete.
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       requestBody:

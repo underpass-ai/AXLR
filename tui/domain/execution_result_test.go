@@ -53,6 +53,18 @@ func TestExecutionResultReadsAFinishedSession(t *testing.T) {
 // A console follow-up that only talks does not replace the answer: the
 // reply to the memory reminder never does, and the reply to a Jev
 // follow-up does only when the follow-up called a tool.
+// A turn that ended before the model wrote anything has no answer: until 25
+// December 2026 it gave the one of the turn before.
+func TestAnInterruptedTurnDoesNotAnswerForTheOneBefore(t *testing.T) {
+	s := session(t)
+	must(t, s.BeginTurn("say APPLE", catalog(t)))
+	must(t, s.CompleteAssistant(axlr.CompletionResult{Message: axlr.Message{Role: axlr.RoleAssistant, Content: "APPLE"}, FinishReason: "stop"}))
+	must(t, s.BeginTurn("say PEAR", catalog(t)))
+	if got := NewExecutionResult(s, nil).Answer; got != "" {
+		t.Fatalf("answer %q", got)
+	}
+}
+
 func TestExecutionResultKeepsTheAnswerOverConsoleFollowUps(t *testing.T) {
 	say := func(text string) axlr.CompletionResult {
 		return axlr.CompletionResult{Message: axlr.Message{Role: axlr.RoleAssistant, Content: axlr.Text(text)}, FinishReason: "stop"}

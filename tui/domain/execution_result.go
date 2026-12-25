@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	axlr "github.com/underpass-ai/AXLR/domain"
 )
@@ -150,7 +151,8 @@ func (r *ExecutionResult) Delivered(predecessors ...Session) {
 // those notes ("The answer is complete"), and the control plane recorded
 // that sentence as the incident's diagnosis. On 25 December 2026
 // gpt-6.2-sol titled its session in such a follow-up, and "I already said
-// 1" replaced the answer.
+// 1" replaced the answer. A turn that ended before the model wrote anything
+// has no answer: until the same day it gave the one of the turn before.
 func executionAnswer(messages []axlr.Message, bookkeeping map[axlr.ToolName]bool) axlr.Text {
 	end := len(messages)
 	for end > 0 {
@@ -175,7 +177,7 @@ func executionAnswer(messages []axlr.Message, bookkeeping map[axlr.ToolName]bool
 			if found {
 				return answer
 			}
-			if at < 0 {
+			if at < 0 || startsTurn(messages, at) {
 				return ""
 			}
 		}
@@ -209,4 +211,10 @@ func LastingFailure(err error) bool { return lastingFailure(err) }
 func lastingFailure(err error) bool {
 	var failure lasting
 	return errors.As(err, &failure) && failure.Lasting()
+}
+
+// startsTurn reports a person's prompt, not one of the console's notes nor
+// a message steered in after a tool's result.
+func startsTurn(messages []axlr.Message, at int) bool {
+	return !strings.HasPrefix(string(messages[at].Content), "[AXLR") && (at == 0 || messages[at-1].Role != axlr.RoleTool)
 }
