@@ -185,7 +185,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	skillIndex := &axlrplugin.Catalog{Root: cfg.StateDir, CatalogSkills: catalogSkills.Reader}
-	continuation := application.ContinueTurnUseCase{Engines: ceremonyhost.Guidance{}, Validation: validator, Models: models, Windows: locals.Windows, Judge: judge, Store: sessions.Store(), Ceremonies: ceremonies, Session: lifecycle, Calibration: calibration, Language: "en", PluginGuidance: skillIndex.Guidance, PluginSkills: skillIndex, ExecGuidance: compose.SandboxGuidance(sandbox)}
+	continuation := application.ContinueTurnUseCase{Engines: ceremonyhost.Guidance{}, Validation: validator, Models: models, Windows: locals.Windows, Judge: judge, Store: sessions.Store(), Ceremonies: ceremonies, Session: lifecycle, Calibration: calibration, Language: "en", PluginGuidance: skillIndex.Guidance, PluginSkills: skillIndex, SessionLabels: labels, ExecGuidance: compose.SandboxGuidance(sandbox)}
 	continuation.Log = note
 	routing := compose.NewModelRouting(locals, key != "", catalogModels.ModelCatalog{APIKey: key, HTTPClient: httpClient})
 	// The settings' routing is the default of a session created without one.
@@ -215,6 +215,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		Lifecycle:    lifecycle,
 		Labels:       labels,
 		Servers:      pluginManager,
+		Log:          note,
 		ForgedTools:  forged,
 		Sandbox:      service.NewSandboxState(settings.ExecSandbox(), unconfined),
 	}
