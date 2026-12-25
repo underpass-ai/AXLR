@@ -85,6 +85,15 @@ func TestClaimWithoutResourceBecomesInterruptedOnRestart(t *testing.T) {
 	if _, _, err := s.keys.Claim("alice", "abcdef0123456789", "POST", "/v1/tool-calls", []byte(`{"tool":"read"}`), callID); err != nil {
 		t.Fatal(err)
 	}
+	// So are a ceremony's and an install's: until 25 December 2026 their
+	// claims were left as they were, and a replay said accepted for good.
+	ceremony, installID := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "cccccccccccccccccccccccccccccccc"
+	if _, _, err := s.keys.Claim("alice", "ceremony-key-00001", "POST", "/v1/sessions/"+string(id)+"/ceremony", []byte(`{"kind":"debug"}`), ceremony); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.keys.Claim("alice", "install-key-000001", "POST", "/v1/catalog-installs", []byte(`{"tool_id":"a/b"}`), installID); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -94,8 +103,15 @@ func TestClaimWithoutResourceBecomesInterruptedOnRestart(t *testing.T) {
 	}
 	defer restarted.Close()
 	events, _, err := restarted.events.Read(string(id), 0)
-	if err != nil || len(events) != 1 || events[0].OperationID != op || events[0].Type != "operation.failed" {
+	failed := map[string]bool{}
+	for _, event := range events {
+		failed[event.OperationID] = event.Type == "operation.failed"
+	}
+	if err != nil || len(events) != 2 || !failed[op] || !failed[ceremony] {
 		t.Fatalf("missing failed intent: %+v, %v", events, err)
+	}
+	if install, err := restarted.calls.Load(installID); err != nil || install.Status != "cancelled" || install.Owner != "alice" {
+		t.Fatalf("missing install tombstone: %+v, %v", install, err)
 	}
 	call, err := restarted.calls.Load(callID)
 	if err != nil || call.Status != "cancelled" || call.Revision != 1 {

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -54,6 +55,10 @@ type Dependencies struct {
 	ForgedTools application.CatalogUseCase
 	// Servers lists the registered MCP servers for ListServers.
 	Servers ServerListPort
+	// Log takes one line about what the service could not do and no client
+	// is told, such as an event it could not journal; nil writes it to the
+	// standard logger.
+	Log func(string)
 }
 
 type Server struct {
@@ -73,6 +78,7 @@ type Server struct {
 	locks          map[string]*sync.Mutex
 	callLocks      map[string]*sync.Mutex
 	titles         sync.Mutex
+	grants         sync.Mutex
 	directSlots    chan struct{}
 	streamSlots    chan struct{}
 	root           context.Context
@@ -85,6 +91,9 @@ type Server struct {
 func NewServer(cfg Config, deps Dependencies) (*Server, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
+	}
+	if deps.Log == nil {
+		deps.Log = func(line string) { log.Print(line) }
 	}
 	policy, err := loadPrincipals(cfg.PrincipalsFile)
 	if err != nil {
@@ -122,12 +131,13 @@ func NewServer(cfg Config, deps Dependencies) (*Server, error) {
 		return nil, err
 	}
 	wrapped := sessions.wrapped
-	if err := recoverSessions(wrapped, events); err != nil {
+	unreadable := newUnreadableJournals(deps.Log)
+	if err := recoverSessions(wrapped, events, unreadable); err != nil {
 		audit.Close()
 		base.Close()
 		return nil, err
 	}
-	if err := recoverClaims(keys, calls, events); err != nil {
+	if err := recoverClaims(keys, calls, events, unreadable); err != nil {
 		audit.Close()
 		base.Close()
 		return nil, err
@@ -224,8 +234,16 @@ func (s *Server) finishOperation(id string) {
 func (s *Server) finishWith(id, op, kind string, payload any) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, _ = s.events.Append(id, op, kind, payload)
+	s.journal(id, op, kind, payload)
 	delete(s.operations, id)
+}
+
+// journal appends an event whose failure stops nothing: it is logged, since
+// the client that waits for the event is never told.
+func (s *Server) journal(id, op, kind string, payload any) {
+	if _, err := s.events.Append(id, op, kind, payload); err != nil {
+		s.deps.Log("session " + id + ": " + kind + " of operation " + op + " is missing from its journal: " + err.Error())
+	}
 }
 
 func (s *Server) cancelOperation(id string) bool {
