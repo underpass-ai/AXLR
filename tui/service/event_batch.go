@@ -24,6 +24,12 @@ type eventBatcher struct {
 	ceremony    *ceremonyPlace
 	text        strings.Builder
 	lastPersist time.Time
+	// ended is the state the last turn stopped in, held until the operation
+	// ends: a turn's answer may still get Jev's follow-up, which is another
+	// turn of the same operation. Until 25 December 2026 each one journaled
+	// a turn.completed, and a client that sent its next turn after the first
+	// was refused.
+	ended domain.SessionStatus
 }
 
 func newEventBatcher(server *Server, sessionID, operationID, actor, requestID string, session *domain.Session) *eventBatcher {
@@ -41,6 +47,15 @@ func (b *eventBatcher) Emit(event application.Event) error {
 	if event.Kind != application.EventTextDelta {
 		if err := b.Flush(); err != nil {
 			return err
+		}
+		switch event.Kind {
+		case application.EventStreamStart:
+			b.ended = ""
+		case application.EventState:
+			if event.State == domain.StatusComplete || event.State == domain.StatusInterrupted {
+				b.ended = event.State
+			}
+			return b.journalCeremony(event)
 		}
 		if err := b.server.recordApplicationEvent(b.sessionID, b.operationID, b.actor, b.requestID, event, b.session); err != nil {
 			return err

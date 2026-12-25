@@ -31,26 +31,33 @@ func recoverSessions(sessions *sessionStore, events *eventStore) error {
 				return err
 			}
 		}
-		if state.OperationID == "" || session.Status() != domain.StatusInterrupted {
+		kind := map[domain.SessionStatus]string{domain.StatusInterrupted: "turn.interrupted", domain.StatusComplete: "turn.completed"}[session.Status()]
+		if state.OperationID == "" || kind == "" {
 			continue
 		}
 		history, _, err := events.Read(string(state.ID), 0)
 		if err != nil {
 			return err
 		}
-		terminal := false
-		for i := len(history) - 1; i >= 0; i-- {
-			if history[i].OperationID != state.OperationID {
+		terminal, journaled := false, false
+		for _, event := range history {
+			if event.OperationID != state.OperationID {
 				continue
 			}
-			switch history[i].Type {
+			journaled = true
+			switch event.Type {
 			case "turn.completed", "turn.interrupted", "approval.required", "operation.failed":
 				terminal = true
 			}
-			break
+		}
+		if session.Status() == domain.StatusComplete && !journaled {
+			// A finished turn whose events are gone needs no end.
+			continue
 		}
 		if !terminal {
-			if _, err := events.Append(string(state.ID), state.OperationID, "turn.interrupted", correlated(map[string]any{"status": "interrupted"}, &session)); err != nil {
+			// The turn stopped, or its answer was saved and the process
+			// ended during what follows it (Jev's check, the memory).
+			if _, err := events.Append(string(state.ID), state.OperationID, kind, correlated(map[string]any{"status": session.Status()}, &session)); err != nil {
 				return err
 			}
 		}
