@@ -22,6 +22,9 @@ type ExecutionPolicy struct {
 	// memoryTeam is the team the execution shares its memory with; empty
 	// when its memory is its own alone.
 	memoryTeam MemoryTeam
+	// prefixes are local_exec.require_prefix: programs a command may run
+	// only behind a wrapper.
+	prefixes []PrefixRule
 }
 
 func NewExecutionPolicy(level PolicyLevel, allow, deny []PolicyRule) (ExecutionPolicy, error) {
@@ -44,11 +47,32 @@ func (p ExecutionPolicy) Validate() error {
 			return err
 		}
 	}
+	if p.prefixes != nil {
+		if err := validPrefixRules(p.prefixes); err != nil {
+			return err
+		}
+	}
 	if p.memoryTeam != "" {
 		return p.memoryTeam.Validate()
 	}
 	return nil
 }
+
+// WithRequiredPrefixes is the policy with local_exec.require_prefix: each
+// rule's program runs only right behind its prefix, at the top of a
+// command or in a shell string it runs (policy_prefix_judge.go).
+func (p ExecutionPolicy) WithRequiredPrefixes(rules []PrefixRule) (ExecutionPolicy, error) {
+	if err := validPrefixRules(rules); err != nil {
+		return ExecutionPolicy{}, err
+	}
+	required := p.clone()
+	required.prefixes = clonePrefixRules(rules)
+	return required, nil
+}
+
+// RequiredPrefixes are the policy's require_prefix rules, copied; nil
+// when it has none.
+func (p ExecutionPolicy) RequiredPrefixes() []PrefixRule { return clonePrefixRules(p.prefixes) }
 
 // WithMemoryTeam is the policy with the execution's memory shared with a
 // team: the store the program gave is the team's, the execution reads all
@@ -74,7 +98,7 @@ func (p ExecutionPolicy) Allow() []PolicyRule { return cloneRules(p.allow) }
 func (p ExecutionPolicy) Deny() []PolicyRule  { return cloneRules(p.deny) }
 
 func (p ExecutionPolicy) clone() ExecutionPolicy {
-	return ExecutionPolicy{level: p.level, allow: cloneRules(p.allow), deny: cloneRules(p.deny), memoryTeam: p.memoryTeam}
+	return ExecutionPolicy{level: p.level, allow: cloneRules(p.allow), deny: cloneRules(p.deny), memoryTeam: p.memoryTeam, prefixes: clonePrefixRules(p.prefixes)}
 }
 
 func cloneRules(rules []PolicyRule) []PolicyRule {
@@ -98,6 +122,14 @@ func (p ExecutionPolicy) Judge(tool AvailableTool, arguments axlr.JSONValue) (Po
 	for _, rule := range p.deny {
 		if rule.denies(names, spellings) {
 			return PolicyForbid, label + " is denied by the execution's policy (rule " + rule.Name + ")"
+		}
+	}
+	if len(p.prefixes) > 0 && isLocal(tool, "exec") {
+		// Before every level and allow rule: a command in the wrong form
+		// is refused under each of them, act-with-approval included, so
+		// no card offers to run it.
+		if reason := judgePrefixes(p.prefixes, arguments); reason != "" {
+			return PolicyForbid, label + ": " + reason
 		}
 	}
 	if isHost(tool, HostOperationTools) {
