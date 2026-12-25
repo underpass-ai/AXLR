@@ -325,7 +325,7 @@ func (s *SessionStore) List(ctx context.Context) ([]domain.SessionSummary, error
 			return nil, fmt.Errorf("session %s: %w", id, e)
 		}
 		state := session.Export()
-		summary := domain.SessionSummary{ID: state.ID, Workspace: state.Workspace, Model: state.Model, Status: state.Status, MessageCount: len(state.Messages), Mode: state.Mode}
+		summary := domain.SessionSummary{ID: state.ID, Workspace: state.Workspace, Model: state.Model, Status: state.Status, MessageCount: len(state.Messages), Mode: state.Mode, Owner: state.Owner, Revision: state.Revision}
 		for _, message := range state.Messages {
 			if message.Role == root.RoleUser {
 				// The title is what the person typed: on 14 October 2026 a

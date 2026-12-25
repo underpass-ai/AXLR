@@ -24,6 +24,8 @@ api:
 model:
   apiKey:
     existingSecret: ""
+  # The only models a session may use; empty allows every model.
+  allowed: []
 kmp:
   endpoint: ""
   tls:

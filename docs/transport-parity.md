@@ -1,11 +1,11 @@
 # HTTP, gRPC and MCP service parity
 
-`axlr-serve` exposes one inventory of 19 capabilities through HTTP operations,
+`axlr-serve` exposes one inventory of 23 capabilities through HTTP operations,
 gRPC and Streamable HTTP MCP. They share the existing session store, journal,
 tool resolver, approval policy, audit trail and idempotency store. Existing
 REST `/v1` routes remain available.
 
-This contract covers the service/worker capabilities below. Console work modes,
+This contract covers the service/worker capabilities below. Ceremony modes,
 package installation, skill reading, repair controls and driven ceremony UI
 remain console capabilities. KMP/MADE own their engine contracts; these AXLR
 transports do not add missing engine RPCs or downstream MCP Apps negotiation.
@@ -46,13 +46,17 @@ are the same values returned by the REST API.
 | `Exec` | `axlr_exec` | `arguments`, `idempotency_key` | Create a durable `local_exec` intent |
 | `ListPlugins` | `axlr_list_plugins` | — | List registered external identities and schemas |
 | `CallPlugin` | `axlr_call_plugin` | `plugin_id`, `tool_name`, `arguments`, `idempotency_key` | Resolve an exact pair from a frozen catalogue; create its durable intent |
-| `CreateSession` | `axlr_create_session` | `model`, `policy`, `budget`, `sandbox`, `skills`, `routing`, `correlation` (all optional but a model or a routing: the runtime contract's policy, budget, sandbox, pinned skills, routing and correlation per execution) | Create a normal session, optionally under an execution's policy, budget, sandbox, pinned skills, routing and correlation |
+| `CreateSession` | `axlr_create_session` | `model`, `mode`, `policy`, `budget`, `sandbox`, `skills`, `routing`, `correlation` (all optional but a model or a routing: the runtime contract's policy, budget, sandbox, pinned skills, routing and correlation per execution) | Create a normal session, optionally under an execution's policy, budget, sandbox, pinned skills, routing and correlation |
 | `GetSession` | `axlr_get_session` | `session_id` | Read owned state, transcript, pending calls and the execution's result and receipt |
 | `StartTurn` | `axlr_start_turn` | `session_id`, `prompt`, `expected_revision`, `idempotency_key` | Start the existing model/tool loop |
 | `StreamEvents` | `axlr_stream_events` | `session_id` | Replay/follow the journal with a resume cursor |
 | `DecideSessionTool` | `axlr_decide_session_tool` | `session_id`, `call_id`, `decision`, `expected_revision`, `idempotency_key` | Approve/deny the exact pending call |
 | `CancelSessionTurn` | `axlr_cancel_session_turn` | `session_id`, `expected_revision` | Cancel without undoing completed effects |
 | `CloseSession` | `axlr_close_session` | `session_id`, `expected_revision` | End the session's MADE instance; the transcript stays |
+| `ListSessions` | `axlr_list_sessions` | — | List owned sessions newest first (all for `admin`); optional `cursor` and `limit` (1–200, default 50) |
+| `SetSessionTitle` | `axlr_set_session_title` | `session_id`, `title`, `expected_revision`, `idempotency_key` | Set the title automatic titling never replaces |
+| `ChangeSessionModel` | `axlr_change_session_model` | `session_id`, `model`, `expected_revision` | Change the model of the next turns, between turns |
+| `SetSessionMode` | `axlr_set_session_mode` | `session_id`, `mode`, `expected_revision` | Set `normal`, `review`, `writer` or `research`, between turns |
 | `ListTools` | `axlr_list_tools` | — | List identities/schemas; optional `origin` is `local` or `mcp` |
 | `CreateToolCall` | `axlr_create_tool_call` | `tool`, `arguments`, `idempotency_key` | Create an exact registered call intent |
 | `GetToolCall` | `axlr_get_tool_call` | `call_id` | Read durable status/result |
@@ -146,7 +150,7 @@ window as HTTP before closing them.
 
 ## Verification
 
-`tui/service/transport_parity_test.go` exercises all 19 verbs over real mTLS HTTP,
+`tui/service/transport_parity_test.go` exercises all 23 verbs over real mTLS HTTP,
 gRPC and MCP with fake model/tool ports. It checks colliding plugin names,
 cross-transport approval/replay executing once, ordered events and MCP live
 progress, roles/unmapped certificates, exact uint64 values, proto/catalogue

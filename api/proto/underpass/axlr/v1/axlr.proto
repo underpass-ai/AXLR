@@ -21,6 +21,10 @@ service AxlrService {
   rpc DecideSessionTool(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
   rpc CancelSessionTurn(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
   rpc CloseSession(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
+  rpc ListSessions(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
+  rpc SetSessionTitle(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
+  rpc ChangeSessionModel(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
+  rpc SetSessionMode(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
   rpc ListTools(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
   rpc CreateToolCall(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);
   rpc GetToolCall(google.protobuf.BytesValue) returns (google.protobuf.BytesValue);

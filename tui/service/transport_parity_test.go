@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -248,7 +249,7 @@ func TestEveryServiceVerbWorksAcrossHTTPGRPCAndMCP(t *testing.T) {
 				case "CreateSession":
 					expected = 201
 					input["model"] = "test/model"
-				case "GetSession", "StartTurn", "StreamEvents", "DecideSessionTool", "CancelSessionTurn", "CloseSession":
+				case "GetSession", "StartTurn", "StreamEvents", "DecideSessionTool", "CancelSessionTurn", "CloseSession", "SetSessionTitle", "ChangeSessionModel", "SetSessionMode":
 					id := seedParitySession(t, c.s, op.Name == "DecideSessionTool" || op.Name == "CancelSessionTurn")
 					input["session_id"] = id
 					if op.Name == "StartTurn" {
@@ -259,6 +260,12 @@ func TestEveryServiceVerbWorksAcrossHTTPGRPCAndMCP(t *testing.T) {
 						input["expected_revision"], expected = 1, 202
 					} else if op.Name == "CloseSession" {
 						input["expected_revision"] = 1
+					} else if op.Name == "SetSessionTitle" {
+						input["title"], input["expected_revision"] = "Release notes", 1
+					} else if op.Name == "ChangeSessionModel" {
+						input["model"], input["expected_revision"] = "other/model", 1
+					} else if op.Name == "SetSessionMode" {
+						input["mode"], input["expected_revision"] = "review", 1
 					} else if op.Name == "StreamEvents" {
 						_, _ = c.s.events.Append(id, "op", "text.delta", map[string]string{"text": "hello"})
 					}
@@ -427,10 +434,26 @@ func TestProtoAndMCPInventoriesHaveNoMissingOrExtraVerbs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rpcNames) != 19 || len(result.Tools) != 19 {
+	if len(rpcNames) != len(operations()) || len(result.Tools) != len(operations()) {
 		t.Fatalf("inventory drift: RPC=%d MCP=%d", len(rpcNames), len(result.Tools))
 	}
+	// The OpenAPI enum missed CloseSession from October to December 2026.
+	openAPI, err := os.ReadFile(filepath.Join("..", "..", "api", "openapi", "axlr-v1.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	enum := regexp.MustCompile(`name: verb, .*enum: \[([^\]]+)\]`).FindSubmatch(openAPI)
+	if enum == nil {
+		t.Fatal("OpenAPI names no operation verbs")
+	}
+	verbs := strings.Split(string(enum[1]), ", ")
+	if len(verbs) != len(operations()) {
+		t.Fatalf("OpenAPI lists %d verbs of %d", len(verbs), len(operations()))
+	}
 	for _, op := range operations() {
+		if !slices.Contains(verbs, op.Name) {
+			t.Fatal("OpenAPI misses verb", op.Name)
+		}
 		foundRPC, foundMCP := false, false
 		for _, rpc := range rpcNames {
 			foundRPC = foundRPC || rpc[1] == op.Name

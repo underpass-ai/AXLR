@@ -43,6 +43,10 @@ type Dependencies struct {
 	// the console does (decision D4); nil records nothing. CloseSession and
 	// shutdown close the instances it opened.
 	Lifecycle *application.SessionCeremony
+	// Labels keeps the sessions' titles, which the loop derives and
+	// SetSessionTitle replaces; nil opens the store under the state
+	// directory.
+	Labels application.SessionLabelsPort
 }
 
 type Server struct {
@@ -61,6 +65,7 @@ type Server struct {
 	operations     map[string]context.CancelFunc
 	locks          map[string]*sync.Mutex
 	callLocks      map[string]*sync.Mutex
+	titles         sync.Mutex
 	directSlots    chan struct{}
 	streamSlots    chan struct{}
 	root           context.Context
@@ -126,6 +131,13 @@ func NewServer(cfg Config, deps Dependencies) (*Server, error) {
 	deps.Resolve.Continue.Store = wrapped
 	if deps.Lifecycle != nil {
 		deps.Lifecycle.Store = wrapped
+	}
+	if deps.Labels == nil {
+		if deps.Labels, err = storage.NewSessionLabelStore(filepath.Join(cfg.StateDir, "session-labels.json")); err != nil {
+			audit.Close()
+			base.Close()
+			return nil, err
+		}
 	}
 	root, stop := context.WithCancel(context.Background())
 	return &Server{Config: cfg, deps: deps, base: base, sessions: wrapped, events: events, keys: keys, calls: calls, audit: audit, principals: policy, operations: map[string]context.CancelFunc{}, locks: map[string]*sync.Mutex{}, callLocks: map[string]*sync.Mutex{}, directSlots: make(chan struct{}, 8), streamSlots: make(chan struct{}, 64), root: root, stop: stop}, nil
@@ -213,7 +225,11 @@ func (s *Server) cancelOperation(id string) bool {
 func (s *Server) apiRoutes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/sessions", s.handleCreateSession)
+	mux.HandleFunc("GET /v1/sessions", s.handleListSessions)
 	mux.HandleFunc("GET /v1/sessions/{id}", s.handleGetSession)
+	mux.HandleFunc("PATCH /v1/sessions/{id}", s.handleSetSessionTitle)
+	mux.HandleFunc("POST /v1/sessions/{id}/model", s.handleChangeSessionModel)
+	mux.HandleFunc("POST /v1/sessions/{id}/mode", s.handleSetSessionMode)
 	mux.HandleFunc("POST /v1/sessions/{id}/turns", s.handleStartTurn)
 	mux.HandleFunc("GET /v1/sessions/{id}/events", s.handleEvents)
 	mux.HandleFunc("POST /v1/sessions/{id}/approvals/{call_id}", s.handleApproval)

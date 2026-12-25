@@ -10,4 +10,7 @@ data:
     {{- if .Values.grpc.enabled }}
     {{- $_ := set $config "grpc_listen" "0.0.0.0:9443" }}
     {{- end }}
+    {{- with .Values.model.allowed }}
+    {{- $_ := set $config "allowed_models" . }}
+    {{- end }}
     {{ $config | toJson }}

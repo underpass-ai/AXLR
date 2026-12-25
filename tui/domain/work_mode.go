@@ -50,6 +50,12 @@ func (m WorkMode) Validate() error {
 	return errors.New("unknown work mode")
 }
 
+// IsPolicy reports the modes that are only a policy over guidance and tools:
+// no ceremony, plan or task runs under them.
+func (m WorkMode) IsPolicy() bool {
+	return m == ModeNormal || m == ModeReview || m == ModeWriter || m == ModeResearch
+}
+
 // ForgesPullRequest reports modes whose ceremony works in a launcher clone
 // and ends in a pull request the console opens, watches and merges.
 func (m WorkMode) ForgesPullRequest() bool { return m == ModeRepair || m == ModeImprove }
