@@ -10,8 +10,8 @@ type ExecutionUsage struct {
 	CompletionTokens int
 	ReasoningTokens  int
 	// CostUSD sums the requests that reported a cost, CostRequests of them;
-	// Unmetered counts the requests that reported none, which the provider
-	// may still have billed.
+	// Unmetered counts the requests cancelled or failed without a usage
+	// report, which the provider may still have billed.
 	CostUSD      float64
 	CostRequests int
 	Unmetered    int

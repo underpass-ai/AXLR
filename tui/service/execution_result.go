@@ -30,6 +30,9 @@ func (s *Server) executionResult(session domain.Session, failure string) *dto.Ex
 			result.AddJev(entries)
 		}
 	}
+	if notice := result.UncountedCost(session); notice != "" {
+		result.Warnings = append(result.Warnings, notice)
+	}
 	wire := contract.ExecutionResult(result)
 	return &wire
 }

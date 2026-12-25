@@ -112,7 +112,7 @@ A program bounds what an execution may spend, and AXLR enforces it outside the m
 | `seconds` | The time since the execution began: when `--budget` was read, or `CreateSession` | A deadline on the turn's context: the model request or tool call in flight is cancelled at it |
 | `requests` | The model requests the execution made, failed and cancelled ones included, the incident ceremony's fresh-context reviewer's too (until 30 November 2026 those were neither counted, itemized in the receipt nor routed) | Before each model request |
 | `tool_calls` | The tool calls the execution ran: the ones approved, by a person or automatically. A call refused by the policy, the mode, the turn's call limit or a denial counts not | Before each call that would run |
-| `usd` | The cost the execution's requests reported, summed; a request that reported none is not counted (`unmetered_requests` in the result's usage) | Before each model request |
+| `usd` | The cost the execution's requests reported, summed; a request that reported none is not counted (`requests` less `cost_requests` in the result's usage), and the result's `warnings` say how many | Before each model request |
 
 What the budget decides, and what it leaves as it is:
 
@@ -333,11 +333,11 @@ The result lists every artifact of the sessions the execution spanned, in delive
 | `schema` | `axlr.execution-result/v1`; check it before the fields |
 | `status` | `completed`, `needs_decision`, `interrupted`, `failed` or `budget_exceeded` (below) |
 | `session_id`, `sessions` | The session the execution ended in, and every session it spanned, first to last |
-| `answer` | The last assistant message; empty when the turn gave none. A reply to a console follow-up that did no work is left out: the reply to the memory reminder never counts, and the reply to a Jev follow-up counts only when that follow-up called a tool, so a one-sentence "the answer is complete" does not replace the answer |
+| `answer` | The last assistant message; empty when the turn gave none. A reply to a console follow-up that did no work is left out: the reply to the memory reminder never counts, and the reply to a Jev follow-up counts only when that follow-up called a tool other than `axlr_session` or `axlr_remember`, so a one-sentence "the answer is complete" does not replace the answer |
 | `pending` | With `needs_decision`, or with `budget_exceeded` when the `tool_calls` limit refused a call: the call that waits, with its arguments |
 | `error` | With `failed`, `interrupted` or `budget_exceeded`: why; a budget's error names the limit, `budget: requests 20 reached`, and a model that kept repeating a failure the tool, `tool loop: axlr_remember failed 3 times in a row with the same error, so the run stopped: …` |
 | `tool_calls` | Every call of the session: `decision` is `approve`, `auto_approve` or `deny`; `status` is `pending`, `forbidden` (the execution's policy refused it outside the model), `denied`, `completed`, `failed` (a `local_exec` the runtime stopped at its timeout and saw gone included) or `uncertain` (interrupted after it may have run) |
-| `usage` | The ledgers of the spanned sessions, summed; `cost_usd` sums the `cost_requests` that reported a cost, and `unmetered_requests` the ones that reported none |
+| `usage` | The ledgers of the spanned sessions, summed; `cost_usd` sums the `cost_requests` that reported a cost, so with `cost_requests` 0 the cost is unknown, not zero (a local server or a ChatGPT subscription reports none); `unmetered_requests` counts the requests cancelled or failed without a usage report, whose tokens are estimates |
 | `jev` | The execution's calls to Jev, the TypeSafe judge (the final check, `axlr_judge`, the settlement at a turn's end), which are no model requests and are not in `usage`: `calls`, `failed` (the ones Jev did not answer: an error, a refusal, a timeout, a cancellation), and `cost_usd`, the dollars of the `cost_calls` whose provider reported a cost (OpenRouter's `usage.cost`); `cost_usd` is null when none did, as through TypeSafe's own API (`jev.provider` `typesafe`), which reports no cost, so an unknown cost never reads as 0. Read from the sessions' receipt journals; absent when Jev was not called (since 19 December 2026, issue #318) |
 | `artifacts` | What the execution delivered with `axlr_deliver` ([above](#artifacts)), in every session it spanned; empty when it delivered nothing |
 | `correlation` | The execution's correlation ids, as given; absent without any |

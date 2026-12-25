@@ -1084,7 +1084,7 @@ components:
         reasoning_tokens: {type: integer}
         cost_usd: {type: number}
         cost_requests: {type: integer, description: Requests that reported a cost; cost_usd sums them.}
-        unmetered_requests: {type: integer, description: Requests that reported no usage; billed by the provider but not counted.}
+        unmetered_requests: {type: integer, description: Requests cancelled or failed without a usage report; their tokens are estimates and the provider may have billed them.}
     Tool:
       type: object
       required: [name, origin, identity, schema, available]

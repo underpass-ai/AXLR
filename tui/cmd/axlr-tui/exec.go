@@ -336,14 +336,24 @@ func execLoop(ctx context.Context, first execStep, start application.StartTurnUs
 			_ = encoder.Encode(event)
 		}
 	}
+	// spoke says that text has been written since the last break: the next
+	// answer of the run (a tool step's, Jev's follow-up) starts a paragraph.
+	// On 25 December 2026 "1" and "I already said 1" read "1I already said 1".
+	spoke, answered := false, false
 	emit := func(e application.Event) error {
 		switch e.Kind {
+		case application.EventStreamStart:
+			answered = spoke
 		case application.EventTextDelta:
 			if asJSON {
 				write(execEvent{Type: "text", Text: string(e.Text)})
 			} else {
+				if answered {
+					_, _ = io.WriteString(out, "\n\n")
+				}
 				_, _ = io.WriteString(out, string(e.Text))
 			}
+			spoke, answered = true, false
 		case application.EventModelRouted:
 			// The routing chose the request's model: the one it ranked
 			// first, or the next after the first failed; or a request
@@ -449,6 +459,10 @@ func execLoop(ctx context.Context, first execStep, start application.StartTurnUs
 			result.Status, result.Error = status, why
 		}
 	}
+	if notice := unkeptSession(session, err); notice != "" {
+		result.Warnings = append(result.Warnings, notice)
+		fmt.Fprintln(stderr, "axlr-tui:", notice)
+	}
 	if refused := judgeOf(ctx).Refused(); refused != nil {
 		notice := application.JudgeUnavailableNotice(refused)
 		result.Warnings = append(result.Warnings, notice)
@@ -468,6 +482,10 @@ func execLoop(ctx context.Context, first execStep, start application.StartTurnUs
 			result.AddJev(entry.Entries)
 		}
 		read = append(read, entry)
+	}
+	if notice := result.UncountedCost(session); notice != "" {
+		result.Warnings = append(result.Warnings, notice)
+		fmt.Fprintln(stderr, "axlr-tui:", notice)
 	}
 	wire := contract.ExecutionResult(result)
 	receipt := contract.ExecutionReceipt(domain.NewExecutionReceipt(result, read))
@@ -493,4 +511,14 @@ func execLoop(ctx context.Context, first execStep, start application.StartTurnUs
 	write(execEvent{Type: "receipt", Session: string(session.ID()), Receipt: &receipt})
 	write(execEvent{Type: "result", Session: string(session.ID()), Result: &wire})
 	return session, code
+}
+
+// unkeptSession says that the session a failed run names opens nothing: the
+// store discards one without a message. Seen on 25 December 2026, when MADE
+// did not start.
+func unkeptSession(session domain.Session, err error) string {
+	if err == nil || len(session.Export().Messages) > 0 {
+		return ""
+	}
+	return "the run failed before its first message, so session " + string(session.ID()) + " was not kept: run the prompt again"
 }
