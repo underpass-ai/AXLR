@@ -2,6 +2,11 @@
 
 Every release of AXLR, newest first. Tags follow [semantic versioning](https://semver.org/) at 0.x: a minor version may change behaviour, and each such change is listed under **Changed (breaking)** with what to do. The [deprecation policy](docs/product.md#deprecation-policy) says how much notice a change gets. GitHub writes each release's notes from its merged pull requests; this file is the curated record.
 
+## 0.21.1 — 2026-12-27
+
+### Changed
+- The image carries KMP 1.2.1 instead of 1.1.0. Memories written with 1.1.0 open unchanged. KMP now refuses an `observed_at` more than five minutes in the future and a `valid_until` that is not after `valid_from`; its [upgrade guide](https://github.com/underpass-ai/kmp/blob/v1.2.1/docs/upgrading.md) lists the rest (#346).
+
 ## 0.21.0 — 2026-12-25
 
 ### Changed (breaking)
