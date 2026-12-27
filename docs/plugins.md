@@ -41,8 +41,8 @@ ceremony definitions and performs no store migration or authorization bootstrap;
 only a first installation prepares the store.
 
 Restart AXLR after an update: existing MCP registrations keep their current
-executables for the running session. Packages installed in Codex, Claude or
-Hermes have their own update lifecycle; `/update` manages AXLR's copies.
+executables for the running session. Packages installed in Codex or Claude
+have their own update lifecycle; `/update` manages AXLR's copies.
 
 ## Codex plugin compatibility
 
