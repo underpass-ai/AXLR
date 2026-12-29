@@ -20,9 +20,12 @@ Input (JSON on stdin):
   list_units true: list the bundled units
 """
 import json
+import pathlib
 import re
 import sys
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, getcontext
+
+HERE = pathlib.Path(__file__).resolve().parent
 
 getcontext().prec = 50
 
@@ -34,7 +37,7 @@ def fail(message):
 
 def load_table():
     try:
-        with open("units.json", encoding="utf-8") as handle:
+        with open(HERE / "units.json", encoding="utf-8") as handle:
             return json.load(handle)
     except (OSError, ValueError) as error:
         fail(f"cannot read the bundled units.json: {error}")

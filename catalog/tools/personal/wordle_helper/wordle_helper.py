@@ -15,8 +15,11 @@ Input (JSON on stdin):
 """
 import json
 import math
+import pathlib
 import sys
 from collections import Counter
+
+HERE = pathlib.Path(__file__).resolve().parent
 
 GREEN, YELLOW, GREY = "g", "y", "."
 CODES = {"g": GREEN, "2": GREEN, "🟩": GREEN, "y": YELLOW, "1": YELLOW, "🟨": YELLOW,
@@ -68,7 +71,7 @@ def word(text, field):
 
 def load_bundled():
     try:
-        with open("words5.txt", encoding="utf-8") as handle:
+        with open(HERE / "words5.txt", encoding="utf-8") as handle:
             return [line.strip() for line in handle if line.strip() and not line.startswith("#")]
     except OSError as error:
         fail(f"cannot read the bundled words5.txt: {error}")

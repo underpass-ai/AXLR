@@ -24,7 +24,7 @@
   "args": ["anagram_wordplay.py"],
   "files": ["anagram_wordplay.py", "words_en.txt"],
   "catalog": {
-    "version": "1.0.0",
+    "version": "1.0.1",
     "category": "writing",
     "tags": ["anagram", "palindrome", "lipogram", "word-ladder", "wordplay", "letters"],
     "license": "MIT",

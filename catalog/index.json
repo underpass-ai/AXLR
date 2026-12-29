@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "catalog": "axlr",
-  "generated_at": "2026-10-18T10:59:43Z",
+  "generated_at": "2026-12-29T22:28:37Z",
   "tools": [
     {
       "name": "business_days",
@@ -2527,7 +2527,7 @@
     },
     {
       "name": "cooking_unit_convert",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "category": "personal",
       "tags": [
         "cooking",
@@ -2547,9 +2547,9 @@
       "network": false,
       "license": "MIT",
       "manifest": "tools/personal/cooking_unit_convert/manifest.json",
-      "manifest_sha256": "f0372d2a3310bd88a9a14cc5fa82346dfbe116cbd76ac8a3d780a8a3a7f43e30",
+      "manifest_sha256": "6638ee339f76121b1368c2c36572b2c59d8e8cbe1b9f52dfc172f1c0be70c406",
       "files": {
-        "cooking_unit_convert.py": "e14125bd10150aa6ba792f70c3c48438b3ee965f0b11d17f2645531c83465de4",
+        "cooking_unit_convert.py": "df6a258dfa1e972039e0dc7a5d14f3787bc29c2318fea41012f68c65611b4fde",
         "cooking.json": "c0cbf5e1e22df51561608023b0d5b45e2cb7236e87e507f3bf8a960cb37fb632"
       }
     },
@@ -2687,7 +2687,7 @@
     },
     {
       "name": "resistor_color",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "category": "personal",
       "tags": [
         "electronics",
@@ -2706,9 +2706,9 @@
       "network": false,
       "license": "MIT",
       "manifest": "tools/personal/resistor_color/manifest.json",
-      "manifest_sha256": "75014e3d3e2421e70fa2ca6d1de9dea78b9b17d47c57e943598779df3b820ba7",
+      "manifest_sha256": "700fad2df7e6847884652ae1cc8e2719d20ffd3f85242d135f9322821e2bb4ac",
       "files": {
-        "resistor_color.py": "1e0ac77d8d9c9233800d6dc39d07128aa3f253b9675abdbcea54fb2b6dbaacc3",
+        "resistor_color.py": "a1e51e994d8f45825c9c5133a92e9592b73f37720b9d7bb5e1cda7f5e683b978",
         "codes.json": "3e1a22a9572b48f10268bd8db241f6333579261aac44658ff862599fdcb647a3"
       }
     },
@@ -2740,7 +2740,7 @@
     },
     {
       "name": "unit_price_compare",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "category": "personal",
       "tags": [
         "shopping",
@@ -2759,15 +2759,15 @@
       "network": false,
       "license": "MIT",
       "manifest": "tools/personal/unit_price_compare/manifest.json",
-      "manifest_sha256": "07eee16fd113c9e97f4a4e41cd58e1ebadb69c163480ed90b7f048f114c4f466",
+      "manifest_sha256": "864c5d84cbc1b9c29704f03c0099b374c6af3b4e4e657d388dd3f70eff6a2be2",
       "files": {
-        "unit_price_compare.py": "9dbb52e7f8b9c4a37171b38dd359846b23e51a4968712cc91192357a4e3ec762",
+        "unit_price_compare.py": "2cd6e57901e51c7d36cd493310ce54dbbd4f56fb73f36fd9025dc331010541e7",
         "units.json": "be2dc6642b54362a049f7bc8694c75bba186f538f56de7cea05cdeaaac5776d2"
       }
     },
     {
       "name": "wordle_helper",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "category": "personal",
       "tags": [
         "wordle",
@@ -2786,9 +2786,9 @@
       "network": false,
       "license": "MIT",
       "manifest": "tools/personal/wordle_helper/manifest.json",
-      "manifest_sha256": "d1149b0ef51bb8fad146e17afcb7dc37fda055861db93e9073d48cb194501954",
+      "manifest_sha256": "cc3f07b353ab401f46476f6d728e7a6306b3a98671bbe5df59c0dc308ae34e22",
       "files": {
-        "wordle_helper.py": "0322ba3f2aaf059f39fd27f71a57c299082fef4599a53cbffad83c0b2a417c0f",
+        "wordle_helper.py": "c98a5a43301b133097dfb7070c650443f72d9eb7f9980738dc78ab79ee00298a",
         "words5.txt": "444d271327493fb37ba8a1771f6eaecae31f498f3a5010e61607ba629b7c397a"
       }
     },
@@ -3907,7 +3907,7 @@
     },
     {
       "name": "anagram_wordplay",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "category": "writing",
       "tags": [
         "anagram",
@@ -3926,9 +3926,9 @@
       "network": false,
       "license": "MIT",
       "manifest": "tools/writing/anagram_wordplay/manifest.json",
-      "manifest_sha256": "7573de8f83d83cf0873d6d052126ee846a8b8d9a4540921dc7f0352c3b65b31f",
+      "manifest_sha256": "9d0c27bea084e556a50ef69a613f6f43c4e8766d6608631dce85993c91eac701",
       "files": {
-        "anagram_wordplay.py": "77ed4ef45fc3c065b330b44aead68163a4ff00c3e0762ae6c96e70345dcf9623",
+        "anagram_wordplay.py": "0ee785dc5ccfb6730c182bb32abfca88457ae14ae46b3894fd18523b40fc8df7",
         "words_en.txt": "60d1e7f72b9047cf6d12bed8166efe848f6e0cc8706321fbe150e2c5104f8861"
       }
     },
