@@ -1,6 +1,6 @@
 {
   "name": "env_example",
-  "description": "Turn a .env file given inline into a .env.example: every value blanked or replaced by a type hint (<url>, <number>, <boolean>, <email>, <host>, <path>, <secret>, <interpolated>, <string>), with comments, blank lines, the export prefix and the quoting kept. Flags duplicate keys, secret-looking keys that carry a value, values that look like AWS, GitHub, Slack, Stripe or Google keys, JWTs, PEM private keys or URLs with a password, and commented-out assignments. No input value is ever printed.",
+  "description": "Turn a .env file given inline into a .env.example: every value blanked or replaced by a type hint (<url>, <number>, <boolean>, <email>, <host>, <path>, <secret>, <interpolated>, <string>), with comments, blank lines, the export prefix and the quoting kept. Flags duplicate keys, secret-looking keys that carry a value, values that look like AWS, GitHub, Slack, Stripe or Google keys, JWTs, PEM private keys or URLs with a password, and commented-out assignments. No assigned value is ever printed, in commented-out lines either; assignments and known credentials inside other comments are removed, but free prose in a comment is copied.",
   "input_schema": {
     "type": "object",
     "required": ["text"],
@@ -14,7 +14,7 @@
   "args": ["env_example.py"],
   "files": ["env_example.py"],
   "catalog": {
-    "version": "1.0.0",
+    "version": "1.0.1",
     "category": "programming",
     "tags": ["dotenv", "env", "configuration", "secrets", "devops", "twelve-factor"],
     "license": "MIT",
