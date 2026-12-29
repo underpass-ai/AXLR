@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Write a .env.example from a .env text: every value blanked or replaced by a type hint
 (<url>, <number>, <secret>...), comments, blank lines, `export` and quoting kept, duplicate
-keys and secret-looking entries flagged. No value of the input is ever printed.
+keys and secret-looking entries flagged. No assigned value is ever printed, in comments
+either; what looks like a value or a credential inside other comments is removed too.
 
 Input (JSON on stdin):
   text   the .env content
@@ -14,7 +15,7 @@ import sys
 
 MAX_TEXT = 500_000
 ASSIGN = re.compile(r"^(?P<indent>\s*)(?P<export>export\s+)?(?P<key>[A-Za-z_][A-Za-z0-9_.\-]*)(?P<eq>\s*=\s*)(?P<rest>.*)$")
-COMMENTED = re.compile(r"^(?P<hash>\s*#+\s*)(?P<export>export\s+)?(?P<key>[A-Za-z_][A-Za-z0-9_]*)(?P<eq>\s*=\s*)(?P<rest>.*)$")
+COMMENTED = re.compile(r"^(?P<hash>\s*#+\s*)(?P<export>export\s+)?(?P<key>[A-Za-z_][A-Za-z0-9_.\-]*)(?P<eq>\s*=\s*)(?P<rest>.*)$")
 SECRET_KEY = re.compile(r"(SECRET|PASSW(OR)?D|\bPWD\b|_PWD$|^PWD|TOKEN|API_?KEY|ACCESS_?KEY|PRIVATE|CREDENTIAL|"
                         r"AUTH|SIGNING|ENCRYPTION|SALT|PASSPHRASE|_KEY$|^KEY$|DSN$|WEBHOOK)", re.I)
 TOKEN_PATTERNS = [
@@ -25,9 +26,18 @@ TOKEN_PATTERNS = [
     ("a Stripe live key", re.compile(r"\b[sr]k_live_[A-Za-z0-9]{16,}")),
     ("a Google API key", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b")),
     ("a JSON Web Token", re.compile(r"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}")),
-    ("a PEM private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+    ("a PEM private key", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
 ]
 URL_CRED = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*://[^/\s:@]+:[^/\s@]+@")
+REMOVED = "<removed>"
+# Inside a comment that is not a whole commented-out assignment: "use DB_PASS=x for tests",
+# "- key = x". A row of "=" (a heading) and the operators <=, >= and != do not count.
+COMMENT_ASSIGN = re.compile(r"[^\s=#<>!](?:=+|\s*=\s*)(?=[^\s=])")
+COMMENT_COLON = re.compile(r"(?:passw(?:or)?d|passphrase|pwd|secret|token|credential|api[ _-]?key|access[ _-]?key|"
+                           r"private[ _-]?key|contraseña|clave)[^\s:]{0,40}\s{0,8}:\s*(?=\S)", re.I)
+COMMENT_URL_CRED = re.compile(r"[A-Za-z0-9+.\-]{1,20}://[^/\s:@]{0,200}:[^\s@]{1,1000}@\S*")
+PEM_BEGIN = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
+PEM_END = re.compile(r"-----END [A-Z0-9 ]*PRIVATE KEY-----")
 
 
 def fail(message):
@@ -42,18 +52,53 @@ def entropy(value):
     return -sum(c / len(value) * math.log2(c / len(value)) for c in counts.values())
 
 
+def closing_quote(text, quote, start):
+    """The index of the quote that closes the value, or -1. A backslash escapes the next
+    character in every kind of quote, as python-dotenv does: ending too early would copy the
+    rest of the value as if it were a comment."""
+    i = start
+    while i < len(text):
+        if text[i] == "\\":
+            i += 2
+            continue
+        if text[i] == quote:
+            return i
+        i += 1
+    return -1
+
+
+def looks_random(word):
+    return len(word) >= 24 and "://" not in word and entropy(word) >= 4.0
+
+
+def padding_only(key, rest, previous):
+    """The last line of a wrapped base64 value ("c2VjcmV0...==") reads like a key with no value."""
+    if rest.strip().strip("=") or "_" in key:
+        return False
+    if "=" in rest or re.fullmatch(r"\s*#?\s*[A-Za-z0-9+/]{40,}\s*", previous):
+        return True
+    return len(key) >= 24 and all(re.search(c, key) for c in ("[a-z]", "[A-Z]", "[0-9]"))
+
+
+def clean_comment(text):
+    """A comment without what looks like a value or a credential. Free prose is kept: a
+    password written as plain words cannot be told from any other word."""
+    cuts = [m.end() for m in (COMMENT_ASSIGN.search(text), COMMENT_COLON.search(text)) if m]
+    if cuts:
+        text = text[:min(cuts)] + REMOVED
+    text = COMMENT_URL_CRED.sub(REMOVED, text)
+    for _, rx in TOKEN_PATTERNS:
+        text = rx.sub(REMOVED, text)
+    return re.sub(r"\S+", lambda m: REMOVED if looks_random(m.group()) else m.group(), text)
+
+
 def split_value(rest):
     """Return (quote, value, tail, closed) for the text after '='. tail is an inline comment."""
     if rest[:1] in ("'", '"', "`"):
         q = rest[0]
-        i = 1
-        while i < len(rest):
-            if rest[i] == "\\" and q == '"':
-                i += 2
-                continue
-            if rest[i] == q:
-                return q, rest[1:i], rest[i + 1:], True
-            i += 1
+        end = closing_quote(rest, q, 1)
+        if end >= 0:
+            return q, rest[1:end], rest[end + 1:], True
         return q, rest[1:], "", False
     m = re.search(r"\s+#", rest)
     if m:
@@ -116,8 +161,11 @@ def main():
     if not isinstance(hints, bool):
         fail("hints must be true or false")
 
-    lines = text.splitlines()
-    out, variables, notes = [], [], []
+    # Only real line ends: splitlines() also cuts at characters a value may contain.
+    lines = re.split(r"\r\n|\n|\r", text)
+    if lines[-1] == "":
+        lines.pop()
+    out, variables, notes, cleaned = [], [], [], []
     seen = {}
     i = 0
     while i < len(lines):
@@ -130,11 +178,21 @@ def main():
         m = ASSIGN.match(line)
         commented = False
         if not m and stripped.startswith("#"):
+            if PEM_BEGIN.search(line) and not COMMENTED.match(line):
+                while i < len(lines) and not PEM_END.search(lines[i - 1]):
+                    i += 1
+                out.append(f"# (line {number} removed: a private key)")
+                notes.append({"line": number, "issue": "a commented-out private key; removed"})
+                continue
             m = COMMENTED.match(line)
             if not m:
-                out.append(line)
+                out.append(clean_comment(line))
+                if out[-1] != line:
+                    cleaned.append(number)
                 continue
             commented = True
+        if m and padding_only(m.group("key"), m.group("rest"), lines[number - 2] if number > 1 else ""):
+            m = None
         if not m:
             out.append(f"# (line {number} removed: not a KEY=value assignment)")
             notes.append({"line": number, "issue": "not a KEY=value assignment; removed so no value can leak"})
@@ -148,7 +206,7 @@ def main():
             while i < len(lines):
                 nxt = lines[i]
                 i += 1
-                end = nxt.find(quote)
+                end = closing_quote(nxt, quote, 0)
                 if end >= 0:
                     parts.append(nxt[:end])
                     tail = nxt[end + 1:]
@@ -160,6 +218,15 @@ def main():
         if tail and not re.match(r"\s*(#.*)?$", tail):
             flags.append("text after the closing quote was dropped")
             tail = ""
+        if not quote and PEM_BEGIN.search(value):
+            while i < len(lines) and not PEM_END.search(lines[i - 1]):
+                i += 1
+            flags.append("unquoted private key: every line of it was removed")
+        if tail:
+            comment = clean_comment(tail)
+            if comment != tail:
+                cleaned.append(number)
+                tail = comment
         hint, value_flags = kind(key, value)
         flags += value_flags
         placeholder = hint if hints else ""
@@ -188,6 +255,8 @@ def main():
               "duplicates": duplicates, "suspicious": suspicious, "mode": "hints" if hints else "blank"}
     if notes:
         result["removed_lines"] = notes
+    if cleaned:
+        result["cleaned_comments"] = cleaned
     print(json.dumps(result))
 
 
