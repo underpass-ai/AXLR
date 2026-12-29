@@ -20,7 +20,7 @@
   "args": ["wordle_helper.py"],
   "files": ["wordle_helper.py", "words5.txt"],
   "catalog": {
-    "version": "1.0.0",
+    "version": "1.0.1",
     "category": "personal",
     "tags": ["wordle", "word-games", "puzzle", "entropy", "information-theory", "games"],
     "license": "MIT",

@@ -17,12 +17,13 @@ Input (JSON on stdin):
 Letters are compared without case and without accents (NFKD, combining marks removed).
 """
 import json
+import pathlib
 import sys
 import time
 import unicodedata
 from collections import Counter, deque
 
-BUNDLED = "words_en.txt"
+BUNDLED = pathlib.Path(__file__).resolve().parent / "words_en.txt"
 
 
 def fail(message):

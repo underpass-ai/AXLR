@@ -16,9 +16,12 @@ Input (JSON on stdin):
 """
 import json
 import math
+import pathlib
 import re
 import sys
 from decimal import Decimal, InvalidOperation, getcontext
+
+HERE = pathlib.Path(__file__).resolve().parent
 
 getcontext().prec = 40
 
@@ -33,7 +36,7 @@ def fail(message):
 
 def load_table():
     try:
-        with open("codes.json", encoding="utf-8") as handle:
+        with open(HERE / "codes.json", encoding="utf-8") as handle:
             return json.load(handle)
     except (OSError, ValueError) as error:
         fail(f"cannot read the bundled codes.json: {error}")

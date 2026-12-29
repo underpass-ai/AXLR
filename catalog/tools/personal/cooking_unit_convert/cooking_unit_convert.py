@@ -16,10 +16,13 @@ Input (JSON on stdin):
   list        true: list the ingredients, cup systems and gas marks
 """
 import json
+import pathlib
 import re
 import sys
 from decimal import Decimal, getcontext
 from fractions import Fraction
+
+HERE = pathlib.Path(__file__).resolve().parent
 
 getcontext().prec = 40
 UNICODE = {"½": Fraction(1, 2), "⅓": Fraction(1, 3), "⅔": Fraction(2, 3), "¼": Fraction(1, 4), "¾": Fraction(3, 4),
@@ -44,7 +47,7 @@ def fail(message):
 
 def load():
     try:
-        with open("cooking.json", encoding="utf-8") as handle:
+        with open(HERE / "cooking.json", encoding="utf-8") as handle:
             return json.load(handle)
     except (OSError, ValueError) as error:
         fail(f"cannot read the bundled cooking.json: {error}")

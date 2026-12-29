@@ -17,7 +17,7 @@
   "args": ["resistor_color.py"],
   "files": ["resistor_color.py", "codes.json"],
   "catalog": {
-    "version": "1.0.0",
+    "version": "1.0.1",
     "category": "personal",
     "tags": ["electronics", "resistor", "color-code", "e-series", "iec-60062", "iec-60063"],
     "license": "MIT",

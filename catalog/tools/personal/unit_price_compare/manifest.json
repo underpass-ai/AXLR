@@ -25,7 +25,7 @@
   "args": ["unit_price_compare.py"],
   "files": ["unit_price_compare.py", "units.json"],
   "catalog": {
-    "version": "1.0.0",
+    "version": "1.0.1",
     "category": "personal",
     "tags": ["shopping", "unit-price", "groceries", "deals", "units", "comparison"],
     "license": "MIT",
