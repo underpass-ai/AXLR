@@ -23,7 +23,9 @@ Examples of rules (check them against the law in force):
   "non_working_weekdays": [6, 7], "holidays": [<national, regional and local holidays>],
   "month_end": "same_day", "if_last_day_non_working": "next_working_day"}`.
 - Spain, civil procedure (LEC arts. 130–133): the same, plus `"non_working_periods": [{"from":
-  "08-01", "to": "08-31"}]` and 24 and 31 December as holidays.
+  "08-01", "to": "08-31"}, {"from": "12-24", "to": "01-06"}]`: all of August, and every day
+  from 24 December to 6 January, both included (LEC art. 130.2, as amended by Ley Orgánica
+  14/2022, in force since 23 December 2022).
 
 Not legal advice: a tool cannot know which rule applies, whether a deadline was suspended, or
 which local holidays a court observes.
