@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "catalog": "axlr",
-  "generated_at": "2026-12-29T22:28:37Z",
+  "generated_at": "2026-12-29T22:51:50Z",
   "tools": [
     {
       "name": "business_days",
@@ -3188,7 +3188,7 @@
     },
     {
       "name": "env_example",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "category": "programming",
       "tags": [
         "dotenv",
@@ -3207,9 +3207,9 @@
       "network": false,
       "license": "MIT",
       "manifest": "tools/programming/env_example/manifest.json",
-      "manifest_sha256": "d2a68b472baaa679715de40a38b02e33574330e2f949357ce6038beddb2e99dd",
+      "manifest_sha256": "dde1cd95ceb8a5b409feab1aedf1e7bab2a94311f0c28700d73131bd5ed777d5",
       "files": {
-        "env_example.py": "ad7f4a8b1d32073da1043b9edb185aab20d36da5dda32bb1ee0dca1eb1313923"
+        "env_example.py": "d56679dba0a180252955d35fc29ae8521a633f235e92ca14f825e0ac2d839664"
       }
     },
     {
